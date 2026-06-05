@@ -228,13 +228,9 @@ window-rule {
     match app-id=r#"^galculator$"#
     match app-id=r#"^blueman-manager$"#
     match app-id=r#"^org\.gnome\.Nautilus$"#
+    match app-id=r#"^steam$"#
     match app-id=r#"^xdg-desktop-portal$"#
     open-floating true
-}
-window-rule {
-    match app-id=r#"^steam$"# title=r#"^notificationtoasts_\d+_desktop$"#
-    default-floating-position x=10 y=10 relative-to="bottom-right"
-    open-focused false
 }
 window-rule {
     match app-id=r#"^org\.wezfurlong\.wezterm$"#
@@ -244,21 +240,11 @@ window-rule {
     match app-id="kitty"
     draw-border-with-background false
 }
-
-// Allow floating window for picture in picture when having a meeting in these browser
-window-rule { 
+window-rule {
     match app-id=r#"firefox$"# title="^Picture-in-Picture$"
     match app-id="zoom"
     open-floating true
 }
-
-// Brave: floating window for Google Meet (picture-in-picture mode)
-// To add other sites (e.g. Messenger), use `niri msg windows` to list open windows with titles and app IDs
-window-rule {  
-    match app-id="^brave-browser$" title="^Meet.*"  // Window titles starting with "Meet"
-    open-floating true  
-}
-
 // Open dms windows as floating by default
 window-rule {
     match app-id=r#"org.quickshell$"#
@@ -285,3 +271,5 @@ include "dms/alttab.kdl"
 include "dms/binds.kdl"
 include "dms/outputs.kdl"
 include "dms/cursor.kdl"
+
+include "dms/windowrules.kdl"
