@@ -107,11 +107,27 @@ test_filter_rejects_invalid_and_empty() {
 test_filter_reads_regex_from_chezmoidata() {
   local re
   re=$(sed -n 's/^machineKeyRegex *= *"\(.*\)"$/\1/p' "$REPO/home/.chezmoidata.toml")
-  assert_eq 'display|screen|monitor|output|wallpaper|path$' "$re" "machineKeyRegex"
+  assert_eq 'display|screen|monitor|output|wallpaper|weather|location|coord|path$' "$re" "machineKeyRegex"
   # Case-insensitive, and path$ only at the end of a key.
   put "$HOME/in.json" '{"DisplayX":1,"MONITORY":2,"iconPath":"a","pathology":3,"OutPut":4}'
   assert_ok "$FILTER" "$HOME/in.json"
   assert_eq '{"pathology":3}' "$(jq -c . <<<"$OUT")" "regex semantics"
+}
+
+test_filter_drops_weather_location_keys() {
+  local in out city
+  in="$HOME/in.json"
+  city="Test""ville"
+  put "$in" "$(json '{
+    useFahrenheit: true,
+    weatherLocation: $c, weatherCoordinates: "1.5,2.5", weatherEnabled: true,
+    widgets: [{id: "w", config: {locationName: $c, coord: [1, 2], unit: "C"}}]
+  }' --arg c "$city")"
+  assert_ok "$FILTER" "$in"
+  out=$OUT
+  assert_eq '{"useFahrenheit":true,"widgets":[{"config":{"unit":"C"},"id":"w"}]}' \
+    "$(jq -S -c . <<<"$out")" "filtered object"
+  assert_not_contains "$out" "$city"
 }
 
 # --- modify_settings.json ------------------------------------------------------------
@@ -177,6 +193,27 @@ test_modify_restores_nested_machine_keys() {
     "widget displays"
   assert_eq "$(jq -c .displayPreviousRefreshModes <<<"$live")" \
     "$(jq -c .displayPreviousRefreshModes <<<"$out")" "refresh modes"
+}
+
+test_modify_restores_weather_location_keys() {
+  local m live out city
+  city="Test""ville"
+  live=$(json '{
+    weatherLocation: $c, weatherCoordinates: "1.5,2.5", showSeconds: true,
+    widgets: [{id: "w", config: {locationName: $c, unit: "C"}}]
+  }' --arg c "$city")
+  m=$(render_modify "$(json '{
+    showSeconds: false, weatherLocation: "elsewhere",
+    widgets: [{id: "w", config: {locationName: "elsewhere", unit: "F"}}]
+  }')")
+  put "$HOME/live.json" "$(pretty "$live")"
+  modify "$m" "$HOME/live.json" "$HOME/out.json"
+  out=$(cat "$HOME/out.json")
+  assert_eq false "$(jq -c .showSeconds <<<"$out")" "behaviour key"
+  assert_eq '"F"' "$(jq -c '.widgets[0].config.unit' <<<"$out")" "nested behaviour key"
+  assert_eq "\"$city\"" "$(jq -c .weatherLocation <<<"$out")" "top-level location"
+  assert_eq '"1.5,2.5"' "$(jq -c .weatherCoordinates <<<"$out")" "coordinates"
+  assert_eq "\"$city\"" "$(jq -c '.widgets[0].config.locationName' <<<"$out")" "nested location"
 }
 
 test_modify_keeps_live_array_on_length_mismatch() {

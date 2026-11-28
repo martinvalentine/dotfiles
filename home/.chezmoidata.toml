@@ -1,4 +1,4 @@
 # Single source of truth for the machine-key filter used when syncing DMS
 # settings: keys matching this (case-insensitive, at every depth) stay on the
 # machine and never reach the repo.
-machineKeyRegex = "display|screen|monitor|output|wallpaper|path$"
+machineKeyRegex = "display|screen|monitor|output|wallpaper|weather|location|coord|path$"

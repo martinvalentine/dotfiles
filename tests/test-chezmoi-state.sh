@@ -85,7 +85,7 @@ test_workingtree_is_repo_root() {
   assert_eq "$REPO" "$(cz data --format json | jq -r .chezmoi.workingTree)" "workingTree"
   assert_eq "$REPO/home" "$(cz source-path)" "source-path"
   assert_contains "$(cat "$CZ_CFG/chezmoi.toml")" "sourceDir = \"$REPO\""
-  assert_eq '"display|screen|monitor|output|wallpaper|path$"' \
+  assert_eq '"display|screen|monitor|output|wallpaper|weather|location|coord|path$"' \
     "$(cz data --format json | jq -c .machineKeyRegex)" "machineKeyRegex"
 }
 
