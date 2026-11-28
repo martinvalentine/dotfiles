@@ -14,6 +14,30 @@ set -u
 TEST_USER=tester
 SRC=${SRC:-/src}
 
+# ------------------------------------------------------------------- guard
+# The steps overwrite files in $HOME. Never run them outside a throwaway
+# container. CONTAINER_TEST_MARKERS exists so tests/test-container-guard.sh can
+# exercise this check on the host.
+in_container() {
+  local m
+  for m in ${CONTAINER_TEST_MARKERS:-/.dockerenv /run/.containerenv}; do
+    [[ -e "$m" ]] && return 0
+  done
+  return 1
+}
+
+# shellcheck disable=SC2016 # the $ signs in the messages are literal
+in_container || {
+  printf 'container-test.sh: refusing to run outside a container (no /.dockerenv or /run/.containerenv).\n' >&2
+  printf 'It overwrites files in $HOME. Run it with:\n' >&2
+  printf '  docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/tests/container-test.sh\n' >&2
+  exit 1
+}
+if [[ "$(id -u)" -ne 0 && "$(id -un)" != "$TEST_USER" ]]; then
+  printf 'container-test.sh: refusing to run as %s; only root (phase 1) or %s (phase 2) are allowed.\n' "$(id -un)" "$TEST_USER" >&2
+  exit 1
+fi
+
 # ------------------------------------------------------------------ phase 1
 if [[ "$(id -u)" -eq 0 ]]; then
   set -e
@@ -47,7 +71,7 @@ step() {
   shift
   printf '\n=== %s\n' "$name"
   (
-    set -e
+    set -eo pipefail
     "$@"
   )
   rc=$?
@@ -235,7 +259,10 @@ case_modify_script_shellcheck() {
   local tmpl
   tmpl="$(chezmoi source-path)/dot_config/dms/modify_settings.json.tmpl"
   [[ -f "$tmpl" ]] || fail "missing $tmpl"
-  chezmoi execute-template <"$tmpl" | shellcheck -s sh -
+  local rendered
+  rendered=$(chezmoi execute-template <"$tmpl")
+  [[ -n "$rendered" ]] || fail "the template rendered empty"
+  printf '%s\n' "$rendered" | shellcheck -s sh -
 }
 
 # ---- apply 8: restore brings the sentinel back ------------------------------
