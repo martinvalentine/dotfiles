@@ -91,6 +91,33 @@ test_blocks_home_path_lowercase() {
   assert_contains "$OUT" "home-path"
 }
 
+test_blocks_home_path_without_trailing_slash() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" notes.txt "HOME=/ho""me/alice"
+  cd "$sb"
+  expect_staged_leak gitleaks
+  assert_contains "$OUT" "home-path"
+  assert_not_contains "$OUT" "alice"
+}
+
+test_blocks_quoted_home_path_without_slash() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" notes.txt "dir = \"/ho""me/alice\""
+  cd "$sb"
+  expect_staged_leak gitleaks
+  assert_contains "$OUT" "home-path"
+}
+
+test_allows_home_placeholder_and_chezmoi_paths() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" notes.txt "see /ho""me/<user>, /ho""me/dot_config/x and root/ho""me/.chezmoidata.toml"
+  cd "$sb"
+  assert_ok "$CHECK" --staged
+}
+
 test_allows_chezmoi_source_paths() {
   local sb
   sb=$(mk_git_sandbox)

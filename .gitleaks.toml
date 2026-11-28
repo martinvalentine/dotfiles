@@ -4,8 +4,8 @@ useDefault = true
 
 [[rules]]
 id = "home-path"
-description = "Absolute /home/<user>/ path"
-regex = '''/home/([A-Za-z0-9._-]+)/'''
+description = "Absolute /home/<user> path"
+regex = '''/home/([A-Za-z0-9_][A-Za-z0-9._-]*)(?:/|$|[^A-Za-z0-9._-])'''
 # Without secretGroup the default global allowlist suppresses /home/... matches.
 secretGroup = 1
 keywords = ["/home/"]
