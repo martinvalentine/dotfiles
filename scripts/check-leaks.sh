@@ -18,8 +18,8 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 CONFIG="$ROOT/.gitleaks.toml"
 DENYLIST="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/leak-denylist"
 GITLEAKS_LEAK_RC=99
-KDL_OUTPUT_RE='^[[:space:]]*output[[:space:]]+"'
-KDL_OUTPUT_MSG="monitor 'output' node (keep monitors in the machine's own outputs.kdl)"
+KDL_OUTPUT_RE='^[[:space:]]*((open-on-|map-to-)?output)[[:space:]]+"'
+KDL_OUTPUT_MSG="monitor output name (keep monitors in the machine's own outputs.kdl)"
 # Repo side of the DMS settings, relative to the chezmoi source root.
 DMS_JSON=.dms-settings.json
 DMS_FILTER="$ROOT/scripts/dms-settings-filter"

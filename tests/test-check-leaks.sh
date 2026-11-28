@@ -193,6 +193,37 @@ test_blocks_kdl_output_line_in_template() {
   expect_staged_leak kdl-output
 }
 
+test_blocks_open_on_output_with_monitor_id() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" home/dot_config/niri/windowrules.kdl \
+    "$(printf 'window-rule {\n    %s "%s" \n}' "open-on-""output" "Acme Panel SN0000")"
+  cd "$sb"
+  expect_staged_leak kdl-output
+  assert_contains "$OUT" "home/dot_config/niri/windowrules.kdl:2"
+  assert_not_contains "$OUT" "Acme"
+}
+
+test_blocks_open_on_output_connector_and_map_to_output() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" home/dot_config/niri/config.kdl "  $(printf '%s "DP-9"' "open-on-""output")"
+  cd "$sb"
+  expect_staged_leak kdl-output
+  sb=$(mk_git_sandbox)
+  stage "$sb" home/dot_config/niri/config.kdl "  $(printf '%s "DP-9"' "map-to-""output")"
+  cd "$sb"
+  expect_staged_leak kdl-output
+}
+
+test_allows_commented_open_on_output() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" home/dot_config/niri/config.kdl "$(printf '/-%s "DP-9"' "open-on-""output")"
+  cd "$sb"
+  assert_ok "$CHECK" --staged
+}
+
 test_allows_stock_commented_output() {
   local sb
   sb=$(mk_git_sandbox)
