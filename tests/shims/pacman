@@ -1,0 +1,9 @@
+#!/bin/sh
+# Test shim: log the call. `-T` prints $SHIM_PACMAN_T_OUT and exits with
+# $SHIM_PACMAN_T_RC (default 0); every other call succeeds.
+printf 'pacman %s\n' "$*" >>"${SHIM_LOG:?}"
+if [ "$1" = "-T" ]; then
+  [ -z "${SHIM_PACMAN_T_OUT:-}" ] || printf '%s\n' "$SHIM_PACMAN_T_OUT"
+  exit "${SHIM_PACMAN_T_RC:-0}"
+fi
+exit 0

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Test shim: log the call, then run the real chezmoi.
+printf 'chezmoi %s\n' "$*" >>"${SHIM_LOG:?}"
+dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+real=$(PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$dir" | paste -sd: -) command -v chezmoi)
+exec "$real" "$@"

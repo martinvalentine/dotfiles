@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test shim: log the call, change nothing.
+printf 'chsh %s\n' "$*" >>"${SHIM_LOG:?}"
+exit 0

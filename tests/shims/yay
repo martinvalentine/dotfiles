@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test shim: log the call and exit with $SHIM_YAY_RC (default 0).
+printf 'yay %s\n' "$*" >>"${SHIM_LOG:?}"
+exit "${SHIM_YAY_RC:-0}"

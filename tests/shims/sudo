@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test shim: log the call, then run the command as the current user.
+printf 'sudo %s\n' "$*" >>"${SHIM_LOG:?}"
+exec "$@"
