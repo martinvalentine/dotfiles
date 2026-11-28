@@ -22,4 +22,5 @@
 .config/starship/starship.toml
 .config/starship/theme.toml
 .local/bin/dots-save
+.local/bin/dots-sync
 .zshrc

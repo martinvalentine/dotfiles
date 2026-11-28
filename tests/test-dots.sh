@@ -14,9 +14,10 @@ git_identity() {
 }
 
 # dots_setup [repo-dir-name]: sets
-#   R     the owner's clone (hooks active), chezmoi source of $HOME
-#   BARE  its local bare remote (origin)
-#   WORK  the cwd the scripts run from (not $HOME)
+#   R       the owner's clone (hooks active), chezmoi source of $HOME
+#   SRCDIR  its chezmoi source directory ("$R/home")
+#   BARE    its local bare remote (origin)
+#   WORK    the cwd the scripts run from (not $HOME)
 # Shims in tests/shims come first on PATH and log to $SHIM_LOG.
 # Files planted with plant_source before the call are part of the first commit.
 dots_setup() {
@@ -24,6 +25,7 @@ dots_setup() {
   base=$(mktemp -d "$TEST_TMP/dots.XXXXXX")
   BARE=$base/remote.git
   R=$base/$name
+  SRCDIR=$R/home
   WORK=$base/work
   mkdir -p "$R" "$WORK"
   tar -C "$REPO" --exclude=./.git --exclude=./.superpowers -cf - . | tar -C "$R" -xf -
@@ -145,8 +147,7 @@ test_save_refuses_without_gitleaks() {
 test_save_never_stages_create_or_modify_targets() {
   local colors outputs dms
   dots_setup
-  # Quoted apart so the /home/<name>/ leak rule does not match this line.
-  dms="$R/home"/dot_config/niri/dms
+  dms=$SRCDIR/dot_config/niri/dms
   colors=$(cat "$dms/create_colors.kdl")
   outputs=$(cat "$dms/create_outputs.kdl")
   printf '// live edit\n' >>"$HOME/.config/niri/dms/colors.kdl"
@@ -165,7 +166,7 @@ test_save_aborts_on_invalid_settings() {
   local before json bad
   dots_setup
   before=$(remote_head)
-  json=$(cat "$R/home/.dms-settings.json")
+  json=$(cat "$SRCDIR/.dms-settings.json")
   printf 'font-size = 13\n' >>"$HOME/$GHOSTTY"
   # DMS rewriting the file mid-save, an empty object, and one that only holds
   # machine keys (it filters down to an empty object).
@@ -174,7 +175,7 @@ test_save_aborts_on_invalid_settings() {
     run_dots save
     [[ $RC -ne 0 ]] || fail "expected failure for settings '$bad': $OUT"
     assert_contains "$OUT" "settings.json"
-    assert_eq "$json" "$(cat "$R/home/.dms-settings.json")" "repo JSON untouched ($bad)"
+    assert_eq "$json" "$(cat "$SRCDIR/.dms-settings.json")" "repo JSON untouched ($bad)"
     assert_eq "" "$(git -C "$R" status --porcelain)" "repo untouched ($bad)"
     assert_eq "$before" "$(head_of "$R")" "no commit ($bad)"
     assert_eq "$before" "$(remote_head)" "nothing pushed ($bad)"
@@ -267,6 +268,137 @@ test_save_handles_paths_with_spaces() {
   assert_eq "$src" "$(git -C "$R" -c core.quotePath=false show --format= --name-only HEAD)" "committed file"
   assert_contains "$(cat "$R/$src")" "palette = 1=#ff0000"
   assert_eq "$(head_of "$R")" "$(remote_head)" "pushed"
+}
+
+# --- dots-sync -----------------------------------------------------------------
+
+# Nothing in the shim log may come from a package manager or sudo.
+assert_no_installs() {
+  assert_eq "" "$(grep -E '^(sudo|pacman|yay) ' "$SHIM_LOG" || true)" "package or sudo calls"
+}
+
+test_sync_refuses_dirty_tree() {
+  local other before
+  dots_setup
+  other=$(other_clone)
+  push_change "$other" "$GHOSTTY_SRC" "# from the other machine"
+  before=$(head_of "$R")
+
+  printf '# uncommitted\n' >>"$SRCDIR/dot_config/starship/theme.toml"
+  run_dots sync -y
+  [[ $RC -ne 0 ]] || fail "expected failure with a modified file: $OUT"
+  assert_contains "$OUT" "uncommitted"
+  assert_eq "$before" "$(head_of "$R")" "nothing pulled"
+  git -C "$R" checkout -q -- home/dot_config/starship/theme.toml
+
+  # An untracked file in the source would be applied too.
+  printf 'x = 1\n' >"$SRCDIR/dot_config/ghostty/extra.conf"
+  run_dots sync -y
+  [[ $RC -ne 0 ]] || fail "expected failure with an untracked file: $OUT"
+  assert_eq "$before" "$(head_of "$R")" "nothing pulled"
+  assert_not_contains "$(cat "$HOME/$GHOSTTY")" "from the other machine"
+  [[ ! -e "$HOME/.config/ghostty/extra.conf" ]] || fail "untracked file was applied"
+}
+
+test_sync_refuses_unrelated_history() {
+  local other before
+  dots_setup
+  # The remote's history was rewritten: no common ancestor with this clone.
+  other=$(other_clone)
+  git -C "$other" checkout -q --orphan rewritten
+  git -C "$other" commit -q --no-verify -m "chore: rewritten history"
+  git -C "$other" push -q --no-verify --force origin rewritten:main
+  before=$(head_of "$R")
+  run_dots sync -y
+  [[ $RC -ne 0 ]] || fail "expected failure: $OUT"
+  assert_contains "$OUT" "clone"
+  assert_eq "$before" "$(head_of "$R")" "HEAD unchanged"
+  assert_eq "" "$(git -C "$R" status --porcelain)" "repo untouched"
+}
+
+test_sync_rebases_when_diverged() {
+  local other upstream
+  dots_setup
+  other=$(other_clone)
+  push_change "$other" "$GHOSTTY_SRC" "# from the other machine"
+  upstream=$(head_of "$other")
+  printf '# local commit\n' >>"$SRCDIR/dot_config/starship/theme.toml"
+  git -C "$R" commit -q --no-verify -am "chore: local change"
+  run_dots sync -y
+  assert_eq 0 "$RC" "exit status: $OUT"
+  assert_eq "$upstream" "$(git -C "$R" rev-parse HEAD~1)" "rebased onto the remote"
+  assert_eq "chore: local change" "$(git -C "$R" log -1 --format=%s)" "local commit kept"
+  assert_eq "" "$(git -C "$R" rev-list --merges HEAD)" "no merge commits"
+  assert_contains "$(cat "$HOME/$GHOSTTY")" "from the other machine"
+  assert_contains "$(cat "$HOME/.config/starship/theme.toml")" "local commit"
+}
+
+test_sync_reinits_on_config_template_change() {
+  local other
+  dots_setup
+  other=$(other_clone)
+  # A new data value in the config template; the component answers stay.
+  sed -i 's/^\[data\]$/[data]\nsyncProbe = "v2"/' "$other/home/.chezmoi.toml.tmpl"
+  grep -q '^syncProbe' "$other/home/.chezmoi.toml.tmpl" || fail "template edit did not apply"
+  git -C "$other" commit -q --no-verify -am "chore: change config template"
+  git -C "$other" push -q --no-verify
+  push_change "$other" "$GHOSTTY_SRC" "# from the other machine"
+  : >"$SHIM_LOG"
+  run_dots sync -y
+  assert_eq 0 "$RC" "exit status: $OUT"
+  assert_contains "$(grep '^chezmoi init' "$SHIM_LOG" || true)" "chezmoi init"
+  assert_eq '"v2"' "$(cd "$WORK" && chezmoi data --format json | jq -c .syncProbe)" "new config value"
+  assert_eq '["niri-dms","terminal","input-vi","fonts"]' \
+    "$(cd "$WORK" && chezmoi data --format json | jq -c .components)" "components kept"
+  assert_contains "$(cat "$HOME/$GHOSTTY")" "from the other machine"
+}
+
+test_sync_warns_on_package_change_and_installs_nothing() {
+  local other
+  dots_setup
+  other=$(other_clone)
+  push_change "$other" packages/terminal.txt "lsd"
+  : >"$SHIM_LOG"
+  run_dots sync -y
+  assert_eq 0 "$RC" "exit status: $OUT"
+  assert_contains "$OUT" "package lists changed"
+  assert_contains "$OUT" "install.sh"
+  assert_eq "$(head_of "$other")" "$(head_of "$R")" "pulled"
+  assert_no_installs
+}
+
+test_sync_backs_up_before_apply() {
+  local other old backups dir
+  dots_setup
+  old=$(cat "$HOME/$GHOSTTY")
+  other=$(other_clone)
+  push_change "$other" "$GHOSTTY_SRC" "# from the other machine"
+
+  # Without -y and without a TTY nothing is applied and nothing is backed up.
+  run_dots sync
+  [[ $RC -ne 0 ]] || fail "expected failure without a TTY: $OUT"
+  assert_eq "$old" "$(cat "$HOME/$GHOSTTY")" "not applied without confirmation"
+  [[ ! -e "$HOME/.config_backup" ]] || fail "backup made without confirmation"
+
+  : >"$SHIM_LOG"
+  run_dots sync -y
+  assert_eq 0 "$RC" "exit status: $OUT"
+  backups=("$HOME"/.config_backup/dots-sync-*)
+  [[ ${#backups[@]} -eq 1 && -d "${backups[0]}" ]] || fail "expected one dots-sync backup: ${backups[*]}"
+  dir=${backups[0]}
+  [[ "${dir##*/}" =~ ^dots-sync-[0-9]{8}-[0-9]{6}$ ]] || fail "backup dir name: ${dir##*/}"
+  assert_eq "$old" "$(cat "$dir/$GHOSTTY")" "backup holds the old file"
+  grep -qxF "$GHOSTTY" "$dir/MANIFEST" || fail "MANIFEST lacks $GHOSTTY"
+  [[ -f "$dir/RESTORE.txt" ]] || fail "RESTORE.txt missing"
+  assert_contains "$OUT" "$dir"
+  assert_contains "$(cat "$HOME/$GHOSTTY")" "from the other machine"
+  assert_no_installs
+
+  # Up to date: nothing to apply, no new backup.
+  run_dots sync -y
+  assert_eq 0 "$RC" "exit status: $OUT"
+  backups=("$HOME"/.config_backup/dots-sync-*)
+  assert_eq 1 "${#backups[@]}" "no second backup"
 }
 
 run_tests "$@"

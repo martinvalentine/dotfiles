@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# dots-sync: pull the dotfiles repo and apply it to this machine, after showing
+# the diff and backing up every file that will change.
+#
+# Usage: dots-sync [-y]
+#   -y  apply without asking (the diff is still shown)
+#
+# Never installs packages and never runs sudo: when the package lists change it
+# only says so. Backups go to ~/.config_backup/dots-sync-<YYYYMMDD-HHMMSS>/.
+set -euo pipefail
+
+say() { printf '%s\n' "$*"; }
+die() {
+  printf 'dots-sync: %s\n' "$*" >&2
+  exit 1
+}
+
+yes=0
+case "${1:-}" in
+  "") ;;
+  -y) yes=1 ;;
+  -h | --help)
+    say "usage: dots-sync [-y]"
+    exit 0
+    ;;
+  *) die "usage: dots-sync [-y]" ;;
+esac
+[[ $# -le 1 ]] || die "usage: dots-sync [-y]"
+
+src=$(chezmoi source-path) || die "could not ask chezmoi for its source directory"
+repo=$(git -C "$src" rev-parse --show-toplevel) || die "$src is not inside a git repository"
+sub=$(git -C "$src" rev-parse --show-prefix)
+sub=${sub%/}
+cd -- "$repo"
+
+# Untracked files count too: chezmoi would apply them.
+[[ -z "$(git status --porcelain)" ]] ||
+  die "$repo has uncommitted changes; commit them (dots-save) or discard them first"
+
+# --- pull ----------------------------------------------------------------------
+
+old=$(git rev-parse HEAD)
+git fetch --quiet || die "git fetch failed"
+git rev-parse --verify --quiet '@{u}' >/dev/null ||
+  die "the current branch has no upstream; set one with: git branch -u origin/<branch>"
+git merge-base HEAD '@{u}' >/dev/null ||
+  die "this clone shares no history with its remote (the remote history was rewritten).
+Move $repo aside and clone the repo again; nothing was changed"
+
+if git merge-base --is-ancestor '@{u}' HEAD; then
+  say "The repo is up to date with its remote."
+elif git merge-base --is-ancestor HEAD '@{u}'; then
+  git merge --ff-only --quiet '@{u}'
+else
+  say "Local commits and remote commits diverged; rebasing the local ones onto the remote."
+  if ! git rebase --quiet '@{u}'; then
+    git rebase --abort || true
+    die "the rebase hit conflicts and was undone; resolve it by hand in $repo"
+  fi
+fi
+
+if ! git diff --quiet "$old" HEAD -- packages/; then
+  say "Note: package lists changed, re-run install.sh to install them (dots-sync installs nothing)."
+fi
+
+if [[ -n "$sub" ]] && ! git diff --quiet "$old" HEAD -- "$sub/.chezmoi.toml.tmpl"; then
+  say "The chezmoi config template changed; regenerating the config (earlier answers are kept)."
+  chezmoi init --source "$repo" --working-tree "$repo"
+fi
+
+# --- show, confirm, back up, apply ---------------------------------------------
+
+changed=$(chezmoi status -i files | cut -c4-) || die "could not list the files chezmoi would change"
+if [[ -z "$changed" ]]; then
+  say "Nothing to apply: this machine already matches the repo."
+  exit 0
+fi
+chezmoi diff --no-pager
+
+if [[ $yes -eq 0 ]]; then
+  [[ -t 0 ]] || die "no TTY to confirm on; re-run with -y to apply the diff above"
+  read -r -p "Apply these changes? [y/N] " answer
+  [[ "$answer" == [yY] ]] || die "aborted; nothing was changed"
+fi
+
+backup=$(printf '%s\n' "$changed" | tr '\n' '\0' |
+  "$repo/scripts/backup-targets.sh" "$HOME/.config_backup/dots-sync-$(date +%Y%m%d-%H%M%S)") ||
+  die "the backup failed, so nothing was changed"
+[[ -z "$backup" ]] || say "Backed up the files that will change to $backup"
+
+chezmoi apply || die "chezmoi apply failed${backup:+; the previous files are in $backup}"
+say "Synced."
