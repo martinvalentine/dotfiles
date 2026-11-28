@@ -358,11 +358,12 @@ run_gitleaks() {
   fi
   [[ $rc -eq $GITLEAKS_LEAK_RC ]] || return 0
   local where detail findings="$TMP/gitleaks.tsv"
-  jq -r '.[] | [
+  if ! jq -r '.[] | [
       ((if (.Commit // "") != "" then (.Commit[0:7] + ":") else "" end) + .File + ":" + (.StartLine | tostring)),
       .RuleID
-    ] | @tsv' "$report" >"$findings" 2>/dev/null && [[ -s "$findings" ]] ||
+    ] | @tsv' "$report" >"$findings" 2>/dev/null || [[ ! -s "$findings" ]]; then
     die "gitleaks reported leaks but its report is unreadable"
+  fi
   while IFS=$'\t' read -r where detail; do
     leak gitleaks "$where" "$detail"
   done <"$findings"
