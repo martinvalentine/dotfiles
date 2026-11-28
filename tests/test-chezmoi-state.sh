@@ -117,4 +117,59 @@ test_components_sh_matches_ignore() {
   assert_eq "$(grep -v '^$' <<<"$expected")" "$actual" "toggled prefixes"
 }
 
+# Targets of the create_ files: written by the user's own tools, never by apply
+# once they exist.
+CREATE_TARGETS=(
+  .config/niri/dms/alttab.kdl .config/niri/dms/binds-next.kdl .config/niri/dms/colors.kdl
+  .config/niri/dms/cursor.kdl .config/niri/dms/input.kdl .config/niri/dms/layout.kdl
+  .config/niri/dms/wpblur.kdl .config/niri/dms/outputs.kdl
+)
+
+# Apply every component into the given home (throwaway config, forced).
+apply_all() {
+  cz_throwaway "$1" niri-dms,terminal,input-vi,fonts
+  cz apply --force
+}
+
+test_niri_config_validates() {
+  local real_niri
+  # The test shim always fails; look for the real binary past it.
+  real_niri=$(PATH="${PATH#"$TEST_TMP/shims:"}" command -v niri || true)
+  if [[ -z "$real_niri" ]]; then
+    printf '    (niri not installed: skipped)\n'
+    return 0
+  fi
+  apply_all "$HOME"
+  assert_ok "$real_niri" validate -c "$HOME/.config/niri/config.kdl"
+}
+
+test_create_files_not_overwritten() {
+  local f
+  # Fresh home: every create_ target is produced by apply.
+  apply_all "$HOME"
+  for f in "${CREATE_TARGETS[@]}"; do
+    [[ -f "$HOME/$f" ]] || fail "create_ target not produced on fresh apply: $f"
+  done
+  # Existing home: apply keeps the file as it is.
+  local h
+  h=$(mk_home)
+  for f in "${CREATE_TARGETS[@]}"; do
+    mkdir -p "$(dirname -- "$h/$f")"
+    printf 'sentinel\n' >"$h/$f"
+  done
+  apply_all "$h"
+  for f in "${CREATE_TARGETS[@]}"; do
+    assert_eq "sentinel" "$(cat "$h/$f")" "kept $f"
+  done
+}
+
+test_outputs_placeholder_comment_only() {
+  local out
+  apply_all "$HOME"
+  out="$HOME/.config/niri/dms/outputs.kdl"
+  [[ -f "$out" ]] || fail "outputs.kdl not produced"
+  assert_eq "// Your monitors. Never tracked; see docs/manual-steps.md." \
+    "$(cat "$out")" "outputs placeholder"
+}
+
 run_tests "$@"
