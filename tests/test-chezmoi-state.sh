@@ -25,7 +25,7 @@ DENY_SOURCES=(
   dot_config/dms/plugins/x/plugin.json dot_config/dms/zen.css
   dot_local/state/DankMaterialShell/state.json
   dot_config_backup/x dot_config/dotfiles/leak-denylist
-  dot_config/fcitx5/conf/cached_layouts
+  dot_config/private_fcitx5/private_conf/private_cached_layouts
 )
 
 test_all_components_match_snapshot() {
@@ -40,7 +40,7 @@ test_terminal_only_has_no_niri() {
   plant "$c" dot_zshrc dot_config/ghostty/config dot_config/starship/starship.toml \
     dot_config/niri/config.kdl dot_config/niri/dms/binds.kdl \
     dot_config/dms/settings.json dot_config/environment.d/90-dms.conf \
-    dot_config/environment.d/ime.conf dot_config/fcitx5/profile
+    dot_config/environment.d/ime.conf dot_config/private_fcitx5/private_profile
   cz_throwaway "$HOME" terminal "$c"
   local managed ignored
   managed=$(cz managed -i files)
@@ -170,6 +170,17 @@ test_outputs_placeholder_comment_only() {
   [[ -f "$out" ]] || fail "outputs.kdl not produced"
   assert_eq "// Your monitors. Never tracked; see docs/manual-steps.md." \
     "$(cat "$out")" "outputs placeholder"
+}
+
+test_fcitx5_modes() {
+  local d f
+  apply_all "$HOME"
+  for d in .config/fcitx5 .config/fcitx5/conf; do
+    assert_eq "700" "$(stat -c %a "$HOME/$d")" "dir mode $d"
+  done
+  for f in .config/fcitx5/config .config/fcitx5/profile .config/fcitx5/conf/bamboo.conf; do
+    assert_eq "600" "$(stat -c %a "$HOME/$f")" "file mode $f"
+  done
 }
 
 run_tests "$@"

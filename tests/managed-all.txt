@@ -2,6 +2,10 @@
 .config/dms/plugins.lock.json
 .config/dms/settings.json
 .config/environment.d/90-dms.conf
+.config/environment.d/ime.conf
+.config/fcitx5/conf/bamboo.conf
+.config/fcitx5/config
+.config/fcitx5/profile
 .config/ghostty/config
 .config/ghostty/themes/dankcolors
 .config/niri/config.kdl
