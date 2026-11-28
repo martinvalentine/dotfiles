@@ -212,4 +212,4 @@ nvm() {
 }
 
 # Machine-local overrides (unmanaged): PATH additions, secrets, personal aliases.
-[ -f ~/.zshrc.local ] && source ~/.zshrc.local
+[[ ! -f ~/.zshrc.local ]] || source ~/.zshrc.local

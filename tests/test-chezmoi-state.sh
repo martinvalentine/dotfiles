@@ -200,7 +200,7 @@ test_zshrc_sources_local_last() {
   local last
   [[ -f "$ZSHRC" ]] || fail "home/dot_zshrc missing"
   last=$(grep -vE '^[[:space:]]*(#|$)' "$ZSHRC" | tail -n 1)
-  assert_eq '[ -f ~/.zshrc.local ] && source ~/.zshrc.local' "$last" "last statement"
+  assert_eq '[[ ! -f ~/.zshrc.local ]] || source ~/.zshrc.local' "$last" "last statement"
 }
 
 test_zshrc_interactive_starts() {
@@ -212,13 +212,12 @@ test_zshrc_interactive_starts() {
   fi
   cp "$ZSHRC" "$HOME/.zshrc"
   # The first run clones zinit and its plugins; retry once on a network hiccup.
-  # 'exit 0': a bare exit would return the status of the zshrc's last command
-  # (false while ~/.zshrc.local does not exist).
+  # A bare exit returns the zshrc's last status: it must be 0 without ~/.zshrc.local.
   for _ in 1 2; do
     ok=0
-    timeout 300 zsh -i -c 'exit 0' >/dev/null 2>&1 </dev/null || ok=1
+    timeout 300 zsh -i -c exit >/dev/null 2>&1 </dev/null || ok=1
     [[ $ok -eq 0 ]] || continue
-    timeout 120 zsh -i -c 'exit 0' >/dev/null 2>&1 </dev/null || ok=1
+    timeout 120 zsh -i -c exit >/dev/null 2>&1 </dev/null || ok=1
     [[ $ok -eq 0 ]] && break
   done
   [[ $ok -eq 0 ]] || fail "zsh -i -c exit failed twice"
