@@ -86,10 +86,13 @@ run_dots() {
   OUT=$(cd "$WORK" && "$HOME/.local/bin/dots-$cmd" "$@" 2>&1 </dev/null) && RC=0 || RC=$?
 }
 
-# run_on_tty <answer>: dots-save on a pseudo-terminal, given one line of input.
+# run_on_tty <answer> [save|sync [args...]]: a script (default dots-save) on a
+# pseudo-terminal, given one line of input.
 run_on_tty() {
-  OUT=$(cd "$WORK" && printf '%s\n' "$1" |
-    TERM=dumb timeout 120 script -qec "$(printf '%q' "$HOME/.local/bin/dots-save")" /dev/null 2>&1) &&
+  local answer=$1 cmd=${2:-save}
+  shift $(($# < 2 ? $# : 2))
+  OUT=$(cd "$WORK" && printf '%s\n' "$answer" |
+    TERM=dumb timeout 120 script -qec "$(printf '%q ' "$HOME/.local/bin/dots-$cmd" "$@")" /dev/null 2>&1) &&
     RC=0 || RC=$?
 }
 
@@ -186,8 +189,9 @@ test_save_new_file_needs_confirmation_and_aborts_without_tty() {
   local before new=home/dot_config/ghostty/extra.conf
   dots_setup
   before=$(remote_head)
-  # As if 'chezmoi add' had put a new file into the source directory.
-  printf 'x = 1\n' >"$R/$new"
+  printf 'x = 1\n' >"$HOME/.config/ghostty/extra.conf"
+  (cd "$WORK" && chezmoi add "$HOME/.config/ghostty/extra.conf")
+  [[ -f "$R/$new" ]] || fail "chezmoi add did not create $new"
   run_dots save
   [[ $RC -ne 0 ]] || fail "expected failure: $OUT"
   assert_contains "$OUT" "$new"
@@ -268,6 +272,25 @@ test_save_handles_paths_with_spaces() {
   assert_eq "$src" "$(git -C "$R" -c core.quotePath=false show --format= --name-only HEAD)" "committed file"
   assert_contains "$(cat "$R/$src")" "palette = 1=#ff0000"
   assert_eq "$(head_of "$R")" "$(remote_head)" "pushed"
+}
+
+test_save_refuses_unapplied_source_changes() {
+  local other before
+  dots_setup
+  other=$(other_clone)
+  push_change "$other" "$GHOSTTY_SRC" "# from the other machine"
+  # A pull that was never applied (a declined or failed dots-sync of old).
+  git -C "$R" pull -q --ff-only
+  before=$(remote_head)
+  printf '# local edit\n' >>"$HOME/.config/starship/theme.toml"
+  run_dots save
+  [[ $RC -ne 0 ]] || fail "expected failure: $OUT"
+  assert_contains "$OUT" "dots-sync"
+  assert_contains "$OUT" "$GHOSTTY"
+  assert_eq "$before" "$(remote_head)" "nothing pushed"
+  assert_eq "$before" "$(head_of "$R")" "no commit"
+  assert_eq "" "$(git -C "$R" status --porcelain)" "nothing re-added"
+  assert_contains "$(cat "$SRCDIR/dot_config/ghostty/config")" "from the other machine"
 }
 
 # --- dots-sync -----------------------------------------------------------------
@@ -399,6 +422,66 @@ test_sync_backs_up_before_apply() {
   assert_eq 0 "$RC" "exit status: $OUT"
   backups=("$HOME"/.config_backup/dots-sync-*)
   assert_eq 1 "${#backups[@]}" "no second backup"
+}
+
+test_sync_decline_rolls_back_repo() {
+  local other before old
+  dots_setup
+  old=$(cat "$HOME/$GHOSTTY")
+  other=$(other_clone)
+  sed -i 's/^\[data\]$/[data]\nsyncProbe = "v2"/' "$other/home/.chezmoi.toml.tmpl"
+  git -C "$other" commit -q --no-verify -am "chore: change config template"
+  git -C "$other" push -q --no-verify
+  push_change "$other" "$GHOSTTY_SRC" "# from the other machine"
+  before=$(head_of "$R")
+
+  # No TTY and no -y.
+  run_dots sync
+  [[ $RC -ne 0 ]] || fail "expected failure without a TTY: $OUT"
+  assert_contains "$OUT" "moved back"
+  assert_eq "$before" "$(head_of "$R")" "repo rolled back"
+  assert_eq "" "$(git -C "$R" status --porcelain)" "repo clean"
+  assert_eq "$old" "$(cat "$HOME/$GHOSTTY")" "home unchanged"
+  assert_eq "null" "$(cd "$WORK" && chezmoi data --format json | jq -c .syncProbe)" "config back to the old template"
+
+  # Answering "n" on a TTY.
+  if command -v script >/dev/null; then
+    run_on_tty n sync
+    [[ $RC -ne 0 ]] || fail "expected 'n' to abort: $OUT"
+    assert_eq "$before" "$(head_of "$R")" "repo rolled back after 'n'"
+    assert_eq "$old" "$(cat "$HOME/$GHOSTTY")" "home unchanged after 'n'"
+  fi
+
+  # dots-save cannot revert the remote change: it is behind again.
+  printf '# local edit\n' >>"$HOME/$GHOSTTY"
+  run_dots save
+  [[ $RC -ne 0 ]] || fail "expected dots-save to refuse: $OUT"
+  assert_contains "$OUT" "behind"
+  assert_eq "$(head_of "$other")" "$(remote_head)" "remote change kept"
+}
+
+test_sync_apply_failure_keeps_pull_and_warns() {
+  local other
+  dots_setup
+  if [[ $(id -u) -eq 0 ]]; then
+    printf '    (root ignores directory permissions: skipped)\n'
+    return 0
+  fi
+  other=$(other_clone)
+  push_change "$other" "$GHOSTTY_SRC" "# from the other machine"
+  chmod 555 "$HOME/.config/ghostty"
+  run_dots sync -y
+  chmod 755 "$HOME/.config/ghostty"
+  chmod -R u+w "$HOME/.config_backup" # the backup copied the 555 directory
+  [[ $RC -ne 0 ]] || fail "expected failure: $OUT"
+  assert_contains "$OUT" "behind the repo"
+  assert_contains "$OUT" "run dots-sync again before dots-save"
+  assert_contains "$OUT" "--restore"
+  assert_eq "$(head_of "$other")" "$(head_of "$R")" "pull kept"
+  # And dots-save refuses until the sync is finished.
+  run_dots save
+  [[ $RC -ne 0 ]] || fail "expected dots-save to refuse: $OUT"
+  assert_contains "$OUT" "dots-sync"
 }
 
 run_tests "$@"

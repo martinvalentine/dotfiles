@@ -63,30 +63,57 @@ if ! git diff --quiet "$old" HEAD -- packages/; then
   say "Note: package lists changed, re-run install.sh to install them (dots-sync installs nothing)."
 fi
 
+reinit() { chezmoi init --source "$repo" --working-tree "$repo"; }
+template_changed=0
 if [[ -n "$sub" ]] && ! git diff --quiet "$old" HEAD -- "$sub/.chezmoi.toml.tmpl"; then
+  template_changed=1
   say "The chezmoi config template changed; regenerating the config (earlier answers are kept)."
-  chezmoi init --source "$repo" --working-tree "$repo"
+  reinit
 fi
+
+# Until $HOME is updated, the repo must not stay ahead of it: dots-save would
+# re-add the old files over what was just pulled.
+rollback_and_die() {
+  if [[ "$(git rev-parse HEAD)" != "$old" ]]; then
+    if git reset --quiet --keep "$old"; then
+      [[ $template_changed -eq 0 ]] || reinit >/dev/null || true
+      die "$1; the repo was moved back to where it was and nothing in $HOME was changed"
+    fi
+    die "$1; nothing in $HOME was changed, but moving the repo back failed; run this before dots-save: git -C '$repo' reset --keep $old"
+  fi
+  die "$1; nothing was changed"
+}
 
 # --- show, confirm, back up, apply ---------------------------------------------
 
-changed=$(chezmoi status -i files | cut -c4-) || die "could not list the files chezmoi would change"
+changed=$(chezmoi status -i files | cut -c4-) || rollback_and_die "could not list the files chezmoi would change"
 if [[ -z "$changed" ]]; then
   say "Nothing to apply: this machine already matches the repo."
   exit 0
 fi
-chezmoi diff --no-pager
+chezmoi diff --no-pager || rollback_and_die "chezmoi diff failed"
 
 if [[ $yes -eq 0 ]]; then
-  [[ -t 0 ]] || die "no TTY to confirm on; re-run with -y to apply the diff above"
+  [[ -t 0 ]] || rollback_and_die "no TTY to confirm on (re-run with -y to apply the diff above)"
   read -r -p "Apply these changes? [y/N] " answer
-  [[ "$answer" == [yY] ]] || die "aborted; nothing was changed"
+  [[ "$answer" == [yY] ]] || rollback_and_die "aborted"
 fi
 
 backup=$(printf '%s\n' "$changed" | tr '\n' '\0' |
   "$repo/scripts/backup-targets.sh" "$HOME/.config_backup/dots-sync-$(date +%Y%m%d-%H%M%S)") ||
-  die "the backup failed, so nothing was changed"
+  rollback_and_die "the backup failed"
 [[ -z "$backup" ]] || say "Backed up the files that will change to $backup"
 
-chezmoi apply || die "chezmoi apply failed${backup:+; the previous files are in $backup}"
+if ! chezmoi apply; then
+  # The repo keeps the pull: the backup and a re-run are the way forward.
+  {
+    say "dots-sync: WARNING: chezmoi apply failed partway; $HOME is behind the repo."
+    if [[ -n "$backup" ]]; then
+      say "The previous files are in $backup. To put them back:"
+      grep '^  ' "$backup/RESTORE.txt" || true
+    fi
+    say "Fix the problem above and run dots-sync again before dots-save."
+  } >&2
+  exit 1
+fi
 say "Synced."

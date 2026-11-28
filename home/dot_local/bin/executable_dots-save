@@ -52,10 +52,31 @@ behind=$(git rev-list --count 'HEAD..@{u}')
 [[ $behind -eq 0 ]] ||
   die "the repo is $behind commit(s) behind its remote; run dots-sync first, then dots-save"
 
-# --- DMS settings: filtered and checked before anything is written -----------
+# --- the machine must be in step with the repo ------------------------------
 
 managed=$(chezmoi managed -i files --path-style all --format json) ||
   die "chezmoi managed failed"
+status=$(chezmoi status -i files) || die "chezmoi status failed"
+
+# A source change not yet applied here (status " M"/" A": the machine still has
+# what chezmoi last wrote) means a pull without an apply; re-adding would copy
+# the old machine files over the pulled changes. create_ targets are never
+# re-added, so a pending one does not matter.
+unapplied=()
+while IFS= read -r line; do
+  [[ "${line:0:1}" == " " && "${line:1:1}" == [MA] ]] || continue
+  target=${line:3}
+  jq -e --arg t "$target" '.[$t].sourceRelative // "" | test("(^|/)create_")' \
+    <<<"$managed" >/dev/null && continue
+  unapplied+=("$target")
+done <<<"$status"
+if [[ ${#unapplied[@]} -gt 0 ]]; then
+  printf '  %s\n' "${unapplied[@]}" >&2
+  die "the repo has changes that are not applied to this machine yet (above); run dots-sync first, then dots-save"
+fi
+
+# --- DMS settings: filtered and checked before anything is written -----------
+
 settings_live=$(jq -r '.[".config/dms/settings.json"].absolute // empty' <<<"$managed")
 settings_repo="$repo/$sub/.dms-settings.json"
 settings_tmp=""
@@ -72,7 +93,7 @@ fi
 # --- copy the machine's files into the repo ----------------------------------
 
 say "chezmoi status:"
-chezmoi status
+[[ -z "$status" ]] || printf '%s\n' "$status"
 
 # Explicit targets: re-add must never pull in a create_ or modify_ target
 # (outputs.kdl holds this machine's monitors).
