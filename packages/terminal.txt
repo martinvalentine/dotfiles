@@ -1,0 +1,10 @@
+# terminal component: shell, prompt and command-line tools.
+zsh
+ghostty
+starship
+fzf
+zoxide
+eza
+bat
+fastfetch
+neovim

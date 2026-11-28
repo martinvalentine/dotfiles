@@ -1,0 +1,5 @@
+# Base tools every install needs (installed for all components).
+git
+chezmoi
+gitleaks
+jq

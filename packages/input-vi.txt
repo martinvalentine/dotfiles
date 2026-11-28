@@ -1,0 +1,6 @@
+# input-vi component: Vietnamese input method (fcitx5 with Bamboo).
+fcitx5
+fcitx5-bamboo
+fcitx5-configtool
+fcitx5-gtk
+fcitx5-qt

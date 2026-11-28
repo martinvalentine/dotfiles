@@ -1,0 +1,15 @@
+# niri-dms component: compositor, shell and session.
+niri
+dux-shell
+quickshell
+matugen
+xwayland-satellite
+xdg-desktop-portal-gnome
+xdg-desktop-portal-gtk
+greetd
+ghostty
+cliphist
+wl-clipboard
+brightnessctl
+playerctl
+aur:dux-greeter-git
