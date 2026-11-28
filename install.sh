@@ -207,7 +207,6 @@ component_description() {
   esac
 }
 
-# package_names <component>: names from packages/<component>.txt, one per line.
 package_names() {
   { grep -vE '^[[:space:]]*(#|$)' "$REPO/packages/$1.txt" || true; } |
     sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
@@ -250,7 +249,6 @@ selected_includes() {
   return 1
 }
 
-# Fills REPO_PKGS and AUR_PKGS from the selected components.
 collect_packages() {
   local c name
   REPO_PKGS=()
@@ -267,7 +265,6 @@ join_selected() {
   printf '%s' "${SELECTED[*]}"
 }
 
-# True when REPO is itself the root of a git work tree.
 repo_is_git_root() {
   local top
   top=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null) || return 1
@@ -387,7 +384,6 @@ apply_dotfiles() {
   if [[ $ALL -eq 1 ]]; then chezmoi apply --force; else chezmoi apply; fi
 }
 
-# Only when REPO is itself the root of a git work tree.
 enable_hooks() {
   repo_is_git_root && [[ -d "$REPO/.githooks" ]] || return 0
   git -C "$REPO" config core.hooksPath .githooks
