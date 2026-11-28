@@ -55,14 +55,12 @@ dots_setup() {
   [[ -x "$HOME/.local/bin/dots-save" ]] || fail "dots-save was not deployed"
 }
 
-# plant_source <path under the repo> <content>: add a file to the first commit.
 plant_source() {
   PLANT_DIR=${PLANT_DIR:-$(mktemp -d "$TEST_TMP/plant.XXXXXX")}
   mkdir -p "$(dirname -- "$PLANT_DIR/$1")"
   printf '%s\n' "$2" >"$PLANT_DIR/$1"
 }
 
-# other_clone: a second machine's clone of $BARE; prints its path.
 other_clone() {
   local d
   d=$(mktemp -d "$TEST_TMP/other.XXXXXX")/dotfiles
@@ -71,7 +69,6 @@ other_clone() {
   printf '%s\n' "$d"
 }
 
-# push_change <clone> <repo path> <line>: append a line, commit and push.
 push_change() {
   printf '%s\n' "$3" >>"$1/$2"
   git -C "$1" add -- "$2"

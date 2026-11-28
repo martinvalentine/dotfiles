@@ -5,7 +5,6 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 BACKUP="$REPO/scripts/backup-targets.sh"
 
-# run_backup <dest> <relative-path>...: feed the paths NUL-separated.
 run_backup() {
   local dest=$1 p
   shift

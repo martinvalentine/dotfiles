@@ -26,7 +26,6 @@ setup() {
   tar -C "$REPO" --exclude=./.superpowers -cf - . | tar -C "$R" -xf -
 }
 
-# run_install <args...>: stdin comes from $IN (default: empty).
 run_install() {
   OUT=$("$R/install.sh" "$@" 2>&1 <"${IN:-/dev/null}") && RC=0 || RC=$?
 }

@@ -5,25 +5,21 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 # --- helpers -----------------------------------------------------------------
 
-# write_file <repo> <relative path> <content>: create parents, write content.
 write_file() {
   mkdir -p "$(dirname -- "$1/$2")"
   printf '%s\n' "$3" >"$1/$2"
 }
 
-# stage <repo> <relative path> <content>: write the file and force-add it.
 stage() {
   write_file "$@"
   git -C "$1" add -f -- "$2"
 }
 
-# commit_leak <repo> <relative path> <content> [message]: commit, bypassing hooks.
 commit_leak() {
   stage "$1" "$2" "$3"
   git -C "$1" commit -q --no-verify -m "${4:-test: add $2}"
 }
 
-# with_chezmoiroot <repo>: make the sandbox a chezmoi repo with source root home/.
 with_chezmoiroot() {
   printf 'home\n' >"$1/.chezmoiroot"
   git -C "$1" add .chezmoiroot

@@ -22,7 +22,6 @@ test_package_files_format() {
     head -n 1 "$file" | grep -q '^# ' || fail "$name.txt: first line must be a '# ' comment"
     seen=$(mktemp "$TEST_TMP/seen.XXXXXX")
     while IFS= read -r line || [[ -n "$line" ]]; do
-      # Blank lines and comments are allowed.
       [[ -z "$line" || "$line" == \#* ]] && continue
       # Only the pattern: optional aur: prefix, then a pacman/AUR name.
       [[ "$line" =~ ^(aur:)?[a-z0-9@._+-]+$ ]] || fail "$name.txt: bad line '$line'"

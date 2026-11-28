@@ -12,7 +12,6 @@ MODIFY_TMPL=home/dot_config/dms/modify_settings.json.tmpl
 # A fake monitor "make model serial" description, assembled from pieces.
 fake_model() { printf '%s %s %s\n' "ACME" "Z""X27" "QQ""0000FAKE"; }
 
-# json <jq program> [jq args...]: build compact JSON with jq -n.
 json() {
   local prog=$1
   shift
@@ -25,7 +24,6 @@ put() { printf '%s' "$2" >"$1"; }
 # pretty <compact json>: DMS-like pretty JSON (2-space indent, no trailing newline).
 pretty() { jq -j . <<<"$1"; }
 
-# canon <file>: sorted compact JSON of a file, for comparisons.
 canon() { jq -S -c . "$1"; }
 
 # A settings object holding machine keys at several depths.
