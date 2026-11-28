@@ -21,3 +21,4 @@
 .config/niri/dms/wpblur.kdl
 .config/starship/starship.toml
 .config/starship/theme.toml
+.zshrc

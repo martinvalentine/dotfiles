@@ -183,4 +183,53 @@ test_fcitx5_modes() {
   done
 }
 
+ZSHRC="$REPO/home/dot_zshrc"
+
+test_zshrc_parses() {
+  [[ -f "$ZSHRC" ]] || fail "home/dot_zshrc missing"
+  assert_ok zsh -n "$ZSHRC"
+}
+
+test_zshrc_has_no_home_path() {
+  [[ -f "$ZSHRC" ]] || fail "home/dot_zshrc missing"
+  ! grep -nE '/home/([A-Za-z0-9._-]+)/' "$ZSHRC" || fail "absolute home path in zshrc"
+  ! grep -nF -- "$(id -un)" "$ZSHRC" || fail "username in zshrc"
+}
+
+test_zshrc_sources_local_last() {
+  local last
+  [[ -f "$ZSHRC" ]] || fail "home/dot_zshrc missing"
+  last=$(grep -vE '^[[:space:]]*(#|$)' "$ZSHRC" | tail -n 1)
+  assert_eq '[ -f ~/.zshrc.local ] && source ~/.zshrc.local' "$last" "last statement"
+}
+
+test_zshrc_interactive_starts() {
+  local ok
+  [[ -f "$ZSHRC" ]] || fail "home/dot_zshrc missing"
+  if ! timeout 20 git ls-remote https://github.com/zdharma-continuum/zinit.git HEAD >/dev/null 2>&1; then
+    printf '    (offline: skipped)\n'
+    return 0
+  fi
+  cp "$ZSHRC" "$HOME/.zshrc"
+  # The first run clones zinit and its plugins; retry once on a network hiccup.
+  # 'exit 0': a bare exit would return the status of the zshrc's last command
+  # (false while ~/.zshrc.local does not exist).
+  for _ in 1 2; do
+    ok=0
+    timeout 300 zsh -i -c 'exit 0' >/dev/null 2>&1 </dev/null || ok=1
+    [[ $ok -eq 0 ]] || continue
+    timeout 120 zsh -i -c 'exit 0' >/dev/null 2>&1 </dev/null || ok=1
+    [[ $ok -eq 0 ]] && break
+  done
+  [[ $ok -eq 0 ]] || fail "zsh -i -c exit failed twice"
+}
+
+test_terminal_component_manages_zshrc() {
+  local managed
+  cz_throwaway "$HOME" terminal
+  managed=$(cz managed -i files)
+  assert_contains "$managed" ".zshrc"
+  assert_not_contains "$managed" ".zshrc.local"
+}
+
 run_tests "$@"
