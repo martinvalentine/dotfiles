@@ -8,9 +8,10 @@
 # - An array of objects is merged element by element only when the live and
 #   repo arrays have the same length; otherwise the live array is kept (as it
 #   is when the live array holds a /home/ string).
-# - Never fails and never writes an empty file: when the merge changes nothing,
-#   or on any problem (no jq, live file not one JSON object), the live file is
-#   passed through byte for byte.
+# - Never writes an empty file: when the merge changes nothing, or on a problem
+#   with the data (no jq, live file not one JSON object), the live file is
+#   passed through byte for byte. If it cannot even capture its input (no temp
+#   dir, full disk) it exits non-zero, which makes chezmoi leave the target alone.
 set -u
 
 re={{ .machineKeyRegex | squote }}
@@ -19,10 +20,9 @@ repo=$(cat <<'DOTFILES_DMS_JSON'
 DOTFILES_DMS_JSON
 )
 
-tmp=$(mktemp -d) || {
-  cat
-  exit 0
-}
+# Without a scratch dir nothing can be merged or captured: fail, so chezmoi
+# leaves the target alone instead of writing an empty file.
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 live="$tmp/live"
 # A failed capture (full disk) must not pass a truncated copy on: a non-zero

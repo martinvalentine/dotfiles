@@ -306,6 +306,28 @@ test_modify_passthrough_without_jq() {
   assert_eq "$repo" "$(cat "$HOME/out.json")" "fresh machine without jq"
 }
 
+test_modify_fails_when_mktemp_fails() {
+  local m
+  m=$(render_modify '{"showSeconds":true}')
+  mkdir "$HOME/ro"
+  chmod 500 "$HOME/ro"
+  if [[ -w "$HOME/ro" ]]; then
+    return 0 # root ignores permissions: nothing to test
+  fi
+  # Live file empty (fresh machine) and non-empty: both must fail, with no output.
+  : >"$HOME/live.json"
+  run_cmd sh -c 'TMPDIR="$1" sh "$2" <"$3" 2>/dev/null' _ "$HOME/ro" "$m" "$HOME/live.json"
+  chmod 700 "$HOME/ro"
+  [[ $RC -ne 0 ]] || fail "exit 0 although mktemp failed (fresh machine)"
+  assert_eq "" "$OUT" "no output (fresh machine)"
+  put "$HOME/live.json" '{"showSeconds":false}'
+  chmod 500 "$HOME/ro"
+  run_cmd sh -c 'TMPDIR="$1" sh "$2" <"$3" 2>/dev/null' _ "$HOME/ro" "$m" "$HOME/live.json"
+  chmod 700 "$HOME/ro"
+  [[ $RC -ne 0 ]] || fail "exit 0 although mktemp failed (existing settings)"
+  assert_eq "" "$OUT" "no output (existing settings)"
+}
+
 test_modify_template_passes_shellcheck() {
   command -v shellcheck >/dev/null || fail "shellcheck is required"
   cz_throwaway "$HOME" niri-dms
