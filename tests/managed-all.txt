@@ -2,6 +2,8 @@
 .config/dms/plugins.lock.json
 .config/dms/settings.json
 .config/environment.d/90-dms.conf
+.config/ghostty/config
+.config/ghostty/themes/dankcolors
 .config/niri/config.kdl
 .config/niri/dms/alttab.kdl
 .config/niri/dms/binds-next.kdl
@@ -13,3 +15,5 @@
 .config/niri/dms/outputs.kdl
 .config/niri/dms/windowrules.kdl
 .config/niri/dms/wpblur.kdl
+.config/starship/starship.toml
+.config/starship/theme.toml

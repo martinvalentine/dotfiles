@@ -122,7 +122,7 @@ test_components_sh_matches_ignore() {
 CREATE_TARGETS=(
   .config/niri/dms/alttab.kdl .config/niri/dms/binds-next.kdl .config/niri/dms/colors.kdl
   .config/niri/dms/cursor.kdl .config/niri/dms/input.kdl .config/niri/dms/layout.kdl
-  .config/niri/dms/wpblur.kdl .config/niri/dms/outputs.kdl
+  .config/niri/dms/wpblur.kdl .config/niri/dms/outputs.kdl .config/ghostty/themes/dankcolors
 )
 
 # Apply every component into the given home (throwaway config, forced).
