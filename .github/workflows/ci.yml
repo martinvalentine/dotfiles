@@ -1,0 +1,51 @@
+name: ci
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks 8.30.1
+        run: |
+          # sha256 of gitleaks_8.30.1_linux_x64.tar.gz from the v8.30.1 release checksums file
+          sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "$sha256  gitleaks.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+          rm gitleaks.tar.gz
+
+      - name: shellcheck
+        run: shellcheck install.sh scripts/* .githooks/* tests/*.sh home/dot_local/bin/executable_*
+
+      - name: Leak check over the full history
+        run: scripts/check-leaks.sh --all
+
+      - name: Keybindings table is up to date
+        run: |
+          scripts/gen-keybindings.sh
+          git diff --exit-code docs/keybindings.md
+
+  apply:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install git for checkout
+        run: pacman -Syu --noconfirm git
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Container test
+        run: SRC="$GITHUB_WORKSPACE" bash tests/container-test.sh
