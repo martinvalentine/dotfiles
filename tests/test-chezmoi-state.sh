@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Tests for the chezmoi source root: component selection and the ignore rules.
+# shellcheck source=tests/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=scripts/components.sh
+source "$REPO/scripts/components.sh"
+
+# plant <repo-copy> <source path under home/>...: create empty source files.
+plant() {
+  local root=$1 f
+  shift
+  for f in "$@"; do
+    mkdir -p "$(dirname -- "$root/home/$f")"
+    : >"$root/home/$f"
+  done
+}
+
+# Always-denied targets, written as source paths, and their target names.
+DENY_SOURCES=(
+  dot_zsh_history dot_zsh_history.bak dot_zshrc.local
+  dot_local/share/zoxide/db.zo dot_local/share/atuin/history.db
+  dot_config/atuin/config.toml private_dot_ssh/config private_dot_gnupg/pubring.kbx
+  dot_git-credentials dot_config/foo/token.env
+  dot_config/dms/monitors.json dot_config/dms/clsettings.json dot_config/dms/session.json
+  dot_config/dms/plugins/x/plugin.json dot_config/dms/zen.css
+  dot_local/state/DankMaterialShell/state.json
+  dot_config_backup/x dot_config/dotfiles/leak-denylist
+  dot_config/fcitx5/conf/cached_layouts
+)
+
+test_all_components_match_snapshot() {
+  [[ -f "$REPO/tests/managed-all.txt" ]] || fail "tests/managed-all.txt missing"
+  cz_throwaway "$HOME" niri-dms,terminal,input-vi,fonts
+  assert_eq "$(cat "$REPO/tests/managed-all.txt")" "$(cz managed -i files)" "managed files"
+}
+
+test_terminal_only_has_no_niri() {
+  local c
+  c=$(mk_repo_copy)
+  plant "$c" dot_zshrc dot_config/ghostty/config dot_config/starship/starship.toml \
+    dot_config/niri/config.kdl dot_config/niri/dms/binds.kdl \
+    dot_config/dms/settings.json dot_config/environment.d/90-dms.conf \
+    dot_config/environment.d/ime.conf dot_config/fcitx5/profile
+  cz_throwaway "$HOME" terminal "$c"
+  local managed ignored
+  managed=$(cz managed -i files)
+  assert_contains "$managed" ".zshrc"
+  assert_contains "$managed" ".config/ghostty/config"
+  assert_contains "$managed" ".config/starship/starship.toml"
+  assert_not_contains "$managed" ".config/niri"
+  assert_not_contains "$managed" ".config/dms"
+  assert_not_contains "$managed" ".config/fcitx5"
+  assert_not_contains "$managed" ".config/environment.d"
+  ignored=$(cz ignored)
+  assert_contains "$ignored" ".config/niri"
+  assert_contains "$ignored" ".config/fcitx5"
+}
+
+test_rerun_with_data_false_changes_selection() {
+  cz_throwaway "$HOME" terminal
+  assert_eq '["terminal"]' "$(cz data --format json | jq -c .components)" "first selection"
+  # Without --data=false the stored answer is kept (promptMultichoiceOnce).
+  cz_init niri-dms
+  assert_eq '["terminal"]' "$(cz data --format json | jq -c .components)" "kept selection"
+  cz_init niri-dms,fonts --data=false
+  assert_eq '["niri-dms","fonts"]' "$(cz data --format json | jq -c .components)" "new selection"
+}
+
+test_always_denied_never_managed() {
+  local c f managed
+  c=$(mk_repo_copy)
+  plant "$c" "${DENY_SOURCES[@]}" dot_config/ok/file
+  cz_throwaway "$HOME" niri-dms,terminal,input-vi,fonts "$c"
+  managed=$(cz managed -i files)
+  assert_contains "$managed" ".config/ok/file"
+  for f in zsh_history zshrc.local zoxide atuin .ssh .gnupg .git-credentials token.env \
+    monitors.json clsettings.json session.json plugins zen.css DankMaterialShell \
+    .config_backup leak-denylist cached_layouts; do
+    assert_not_contains "$managed" "$f"
+  done
+}
+
+test_workingtree_is_repo_root() {
+  cz_throwaway "$HOME" terminal
+  assert_eq "$REPO" "$(cz data --format json | jq -r .chezmoi.workingTree)" "workingTree"
+  assert_eq "$REPO/home" "$(cz source-path)" "source-path"
+  assert_contains "$(cat "$CZ_CFG/chezmoi.toml")" "sourceDir = \"$REPO\""
+  assert_eq '"display|screen|monitor|output|wallpaper|path$"' \
+    "$(cz data --format json | jq -c .machineKeyRegex)" "machineKeyRegex"
+}
+
+# Ignore patterns rendered with the given components selected.
+render_ignore() {
+  cz_init "$1" --data=false
+  cz execute-template <"$REPO/home/.chezmoiignore"
+}
+
+test_components_sh_matches_ignore() {
+  local comp t all others expected actual
+  cz_throwaway "$HOME" "$(IFS=,; echo "${COMPONENTS[*]}")"
+  all=$(render_ignore "$(IFS=,; echo "${COMPONENTS[*]}")")
+  # Deselecting one component ignores exactly its prefixes.
+  for comp in "${COMPONENTS[@]}"; do
+    others=$(printf '%s\n' "${COMPONENTS[@]}" | grep -vx "$comp" | paste -sd,)
+    actual=$(render_ignore "$others")
+    while IFS= read -r t; do
+      [[ -n "$t" ]] || continue
+      grep -qxF "$t" <<<"$actual" || fail "$comp: '$t' not ignored when deselected"
+      ! grep -qxF "$t" <<<"$all" || fail "$comp: '$t' ignored when selected"
+    done < <(component_targets "$comp")
+  done
+  # Nothing selected: the toggled lines are exactly the union of all prefixes.
+  # (Pattern lines ending in /** are the recursive twins of a prefix.)
+  expected=$(for comp in "${COMPONENTS[@]}"; do component_targets "$comp"; done | sort -u)
+  actual=$(comm -13 <(sort -u <<<"$all") <(render_ignore fonts | sort -u) | grep -v '/\*\*$' | grep -v '^$' || true)
+  actual=$(grep -vx 'fonts' <<<"$actual" || true)
+  assert_eq "$(grep -v '^$' <<<"$expected")" "$actual" "toggled prefixes"
+}
+
+run_tests "$@"

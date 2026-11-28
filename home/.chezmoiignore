@@ -1,0 +1,47 @@
+# --- never managed, whatever is selected (leak denylist) ---
+.zsh_history*
+.zshrc.local
+.local/share/zoxide
+.local/share/zoxide/**
+.local/share/atuin
+.local/share/atuin/**
+.config/atuin
+.config/atuin/**
+.ssh
+.ssh/**
+.gnupg
+.gnupg/**
+.git-credentials
+**/*.env
+.config/dms/monitors.json
+.config/dms/clsettings.json
+.config/dms/session.json
+.config/dms/plugins/**
+.config/dms/zen.css
+.config/fcitx5/conf/cached_layouts
+.local/state/DankMaterialShell
+.local/state/DankMaterialShell/**
+.config_backup
+.config_backup/**
+.config/dotfiles
+.config/dotfiles/**
+{{- $c := .components | default list }}
+{{ if not (has "niri-dms" $c) }}
+.config/niri
+.config/niri/**
+.config/dms
+.config/dms/**
+.config/environment.d/90-dms.conf
+{{ end }}
+{{ if not (has "terminal" $c) }}
+.zshrc
+.config/ghostty
+.config/ghostty/**
+.config/starship
+.config/starship/**
+{{ end }}
+{{ if not (has "input-vi" $c) }}
+.config/fcitx5
+.config/fcitx5/**
+.config/environment.d/ime.conf
+{{ end }}

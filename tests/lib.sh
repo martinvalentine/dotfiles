@@ -95,6 +95,41 @@ leak_str() {
   esac
 }
 
+# Throwaway chezmoi: config, state and cache live in a temp dir, destination is
+# the given $HOME. Never touches the real ~/.config/chezmoi.
+#   cz_throwaway <home> <components> [source-repo]
+# <components> is comma separated (e.g. niri-dms,terminal). chezmoi itself
+# splits --promptMultichoice values on "/" (a comma would stay one value), so
+# the commas are converted here. Defines cz(), bound to that config.
+cz_throwaway() {
+  local home=$1 comps=${2//,//} src=${3:-$REPO}
+  CZ_HOME=$home
+  CZ_SRC=$src
+  CZ_CFG=$(mktemp -d "$TEST_TMP/cz.XXXXXX")
+  cz_init "$comps"
+}
+
+# (Re)run chezmoi init against the throwaway config; extra args go to init.
+cz_init() {
+  local comps=${1//,//}
+  shift || true
+  cz init --source "$CZ_SRC" --working-tree "$CZ_SRC" \
+    --promptMultichoice "Components to install=$comps" "$@" >/dev/null
+}
+
+cz() {
+  HOME=$CZ_HOME chezmoi --no-tty --config "$CZ_CFG/chezmoi.toml" \
+    --persistent-state "$CZ_CFG/state.boltdb" --cache "$CZ_CFG/cache" "$@"
+}
+
+# Copy of the repo without .git and agent scratch dirs, for planting source files.
+mk_repo_copy() {
+  local d
+  d=$(mktemp -d "$TEST_TMP/repocopy.XXXXXX")
+  tar -C "$REPO" --exclude=./.git --exclude=./.superpowers -cf - . | tar -C "$d" -xf -
+  printf '%s\n' "$d"
+}
+
 _test_env() {
   HOME=$(mk_home)
   export HOME

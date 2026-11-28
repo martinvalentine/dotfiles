@@ -1,0 +1,7 @@
+{{- /* Keep $choices in sync with packages/*.txt and scripts/components.sh. */ -}}
+{{- $choices := list "niri-dms" "terminal" "input-vi" "fonts" -}}
+{{- $components := promptMultichoiceOnce . "components" "Components to install" $choices (list "niri-dms" "terminal") -}}
+sourceDir = {{ .chezmoi.workingTree | quote }}
+
+[data]
+components = {{ $components | toJson }}
