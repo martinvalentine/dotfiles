@@ -11,6 +11,18 @@ from one interactive script that backs up before it writes.
 - **For:** Arch Linux, Wayland, a normal user with sudo.
 - **Not for:** other distros, Hyprland, theming or ricing (out of scope here).
 
+## Hardware / GPU drivers
+
+x86_64 only. The repo installs no GPU driver on purpose; install yours before or after the script:
+
+- **AMD:** `mesa`, `vulkan-radeon` (plus `lib32-vulkan-radeon` for Steam).
+- **Intel:** `mesa`, `vulkan-intel` (plus `lib32-vulkan-intel`), and `intel-media-driver` for video decode.
+- **NVIDIA:** `nvidia-open` (or `nvidia`) and `nvidia-utils` with kernel modesetting, plus extra
+  niri/Wayland steps from the [niri wiki](https://github.com/YaLTeR/niri/wiki/Nvidia).
+
+When pacman or yay asks you to choose a provider for `vulkan-driver` or `lib32-vulkan-driver`, pick
+the one that matches your GPU. Never accept the default blindly.
+
 ## Quick install
 
 ```bash
