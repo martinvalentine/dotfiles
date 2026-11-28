@@ -1,0 +1,42 @@
+#!/bin/sh
+# Print the behaviour-only part of a DMS settings.json, sorted (jq -S).
+#
+# Usage: dms-settings-filter [file]    (reads stdin without a file)
+#
+# Drops, at every depth, each key matching machineKeyRegex from
+# home/.chezmoidata.toml (case-insensitive) and each string containing /home/
+# (object members and array elements alike). Running it twice gives the same
+# output. Exit: 0 ok, 1 when the input is not one non-empty JSON object
+# (nothing is printed then), 2 environment error.
+set -u
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd -P) || exit 2
+data="$root/home/.chezmoidata.toml"
+
+command -v jq >/dev/null 2>&1 || {
+  echo "dms-settings-filter: jq is required" >&2
+  exit 2
+}
+re=$(sed -n 's/^machineKeyRegex[[:space:]]*=[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$data" 2>/dev/null)
+[ -n "$re" ] || {
+  echo "dms-settings-filter: no machineKeyRegex in $data" >&2
+  exit 2
+}
+
+# shellcheck disable=SC2016 # $re is a jq variable
+jq -n -S --arg re "$re" '
+  def home: type == "string" and contains("/home/");
+  def strip:
+    if type == "object" then
+      with_entries(select((.key | test($re; "i") | not) and (.value | home | not))
+        | .value |= strip)
+    elif type == "array" then map(select(home | not) | strip)
+    else . end;
+  [inputs]
+  | if length == 1 and (.[0] | type) == "object" and (.[0] | length) > 0 then .[0]
+    else error("expected one non-empty JSON object") end
+  | strip
+' "$@" || {
+  echo "dms-settings-filter: input is not one non-empty JSON object" >&2
+  exit 1
+}

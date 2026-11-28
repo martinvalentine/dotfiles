@@ -1,0 +1,10 @@
+{
+  "dankNotepadModule": {
+    "enabled": true
+  },
+  "dankPomodoroTimer": {
+    "enabled": true,
+    "workDuration": "55",
+    "autoSetDND": true
+  }
+}

@@ -1,0 +1,79 @@
+#!/bin/sh
+# Merge the repo's DMS behaviour keys (home/.dms-settings.json) into the live
+# ~/.config/dms/settings.json, which chezmoi passes on stdin.
+#
+# - Repo wins on behaviour keys; live keys the repo lacks are kept.
+# - Machine keys (names matching machineKeyRegex, at every depth) and strings
+#   containing /home/ always keep their live value.
+# - An array of objects is merged element by element only when the live and
+#   repo arrays have the same length; otherwise the live array is kept (as it
+#   is when the live array holds a /home/ string).
+# - Never fails and never writes an empty file: when the merge changes nothing,
+#   or on any problem (no jq, live file not one JSON object), the live file is
+#   passed through byte for byte.
+set -u
+
+re={{ .machineKeyRegex | squote }}
+repo=$(cat <<'DOTFILES_DMS_JSON'
+{{ include ".dms-settings.json" | trim }}
+DOTFILES_DMS_JSON
+)
+
+tmp=$(mktemp -d) || {
+  cat
+  exit 0
+}
+trap 'rm -rf "$tmp"' EXIT
+live="$tmp/live"
+# A failed capture (full disk) must not pass a truncated copy on: a non-zero
+# exit makes chezmoi leave the target alone.
+cat >"$live" || exit 1
+
+if [ ! -s "$live" ]; then # fresh machine
+  printf '%s' "$repo"
+  exit 0
+fi
+pass() {
+  echo "dms settings.json: $1, left unchanged" >&2
+  cat "$live"
+  exit 0
+}
+command -v jq >/dev/null 2>&1 || pass "jq not found"
+
+# shellcheck disable=SC2016 # jq variables, not shell ones
+merge='
+def home: type == "string" and contains("/home/");
+def one:
+  [inputs]
+  | if length == 1 and (.[0] | type) == "object" and ($r | type) == "object" then .[0]
+    else error("not one JSON object") end;
+# Deep merge of $repo into the live value (the input).
+def deep($repo):
+  if type == "object" and ($repo | type) == "object" then
+    reduce ($repo | keys_unsorted[]) as $k (.;
+      if has($k) then .[$k] |= deep($repo[$k]) else .[$k] = $repo[$k] end)
+  elif type == "array" and ($repo | type) == "array" then
+    if length == ($repo | length) then [range(length) as $i | .[$i] | deep($repo[$i])]
+    elif any(.[] | ..; type == "object" or home) then .
+    else $repo end
+  else $repo end;
+# Deep merge, then every live machine key and /home/ string restored from live.
+def merge($r; $re):
+  . as $live
+  | reduce ($live | paths
+      | select(((.[-1] | type) == "string" and (.[-1] | test($re; "i")))
+          or (. as $p | $live | getpath($p) | home))) as $p
+    (deep($r); setpath($p; $live | getpath($p)));
+'
+
+if jq -n -e --argjson r "$repo" --arg re "$re" \
+  "$merge"' one | merge($r; $re) == .' "$live" >/dev/null 2>&1; then
+  cat "$live" # nothing to change: the input, byte for byte
+  exit 0
+fi
+if jq -n -j --argjson r "$repo" --arg re "$re" \
+  "$merge"' one | merge($r; $re)' "$live" >"$tmp/new" 2>/dev/null && [ -s "$tmp/new" ]; then
+  cat "$tmp/new" # -j: no trailing newline, like DMS
+else
+  pass "live file is not one JSON object or cannot be merged"
+fi

@@ -74,7 +74,7 @@ test_always_denied_never_managed() {
   managed=$(cz managed -i files)
   assert_contains "$managed" ".config/ok/file"
   for f in zsh_history zshrc.local zoxide atuin .ssh .gnupg .git-credentials token.env \
-    monitors.json clsettings.json session.json plugins zen.css DankMaterialShell \
+    monitors.json clsettings.json session.json dms/plugins/ zen.css DankMaterialShell \
     .config_backup leak-denylist cached_layouts; do
     assert_not_contains "$managed" "$f"
   done

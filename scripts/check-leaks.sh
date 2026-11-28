@@ -7,7 +7,8 @@
 #   check-leaks.sh --range <rev-list-args...>  commits of the repo in the cwd
 #   check-leaks.sh --all                       full history of the repo this script lives in
 #
-# Checks: gitleaks, denylist-name, kdl-output, outputs-placeholder, local-literal.
+# Checks: gitleaks, denylist-name, kdl-output, outputs-placeholder, dms-template,
+# local-literal.
 # Exit: 0 clean, 1 leak (one "LEAK <check-id>: <path-or-rev>: <detail>" line on
 # stdout per finding), 2 environment or usage error. Findings never echo the
 # matched text.
@@ -19,6 +20,9 @@ DENYLIST="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/leak-denylist"
 GITLEAKS_LEAK_RC=99
 KDL_OUTPUT_RE='^[[:space:]]*output[[:space:]]+"'
 KDL_OUTPUT_MSG="monitor 'output' node (keep monitors in the machine's own outputs.kdl)"
+# Repo side of the DMS settings, relative to the chezmoi source root.
+DMS_JSON=.dms-settings.json
+DMS_FILTER="$ROOT/scripts/dms-settings-filter"
 
 # Target-name denylist: the always-deny block of home/.chezmoiignore ...
 DENY_PREFIXES=(
@@ -254,6 +258,29 @@ first_non_comment_line() {
     { print NR; exit }'
 }
 
+# check_dms_template <where> <git object, e.g. :path or rev:path>: the repo's
+# DMS settings must be a non-empty object, hold no template braces and equal
+# scripts/dms-settings-filter applied to itself.
+check_dms_template() {
+  local where="$1" obj="$2" f="$TMP/dms.json" filtered="$TMP/dms.filtered" rc
+  [[ -x "$DMS_FILTER" ]] || die "missing $DMS_FILTER"
+  g cat-file blob "$obj" >"$f" 2>/dev/null || die "cannot read $obj"
+  "$DMS_FILTER" "$f" >"$filtered" 2>/dev/null
+  rc=$?
+  case $rc in
+    0) ;;
+    1)
+      leak dms-template "$where" "must be a non-empty JSON object"
+      return
+      ;;
+    *) die "dms-settings-filter failed (exit $rc)" ;;
+  esac
+  grep -q -F '{{' -- "$f" &&
+    leak dms-template "$where" "must not contain '{{' (it is included into a template)"
+  cmp -s -- "$f" "$filtered" ||
+    leak dms-template "$where" "differs from scripts/dms-settings-filter output (machine keys, /home/ strings or unsorted)"
+}
+
 # --- content of patches ------------------------------------------------------
 
 # Read a patch on stdin; write "<path>\t<new line no>" to $1 and the added
@@ -364,6 +391,7 @@ scan_staged() {
       [[ -z "$first" ]] ||
         leak outputs-placeholder "$path:$first" "outputs placeholder must hold only comments"
     fi
+    [[ "$path" == "$SRC_PREFIX/$DMS_JSON" ]] && check_dms_template "$path" ":$path"
   done <"$names"
   literal_in_names "" "$names"
   if [[ $HAVE_LITERALS -eq 1 ]]; then
@@ -398,6 +426,7 @@ scan_range() {
         [[ -z "$first" ]] ||
           leak outputs-placeholder "$short:$path:$first" "outputs placeholder must hold only comments"
       fi
+      [[ "$path" == "$SRC_PREFIX/$DMS_JSON" ]] && check_dms_template "$short:$path" "$c:$path"
     done <"$names"
     literal_in_names "$short:" "$names"
     g show --format= "${PATCH_OPTS[@]}" --diff-merges=first-parent "$c" >"$patch" ||

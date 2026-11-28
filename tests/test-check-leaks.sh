@@ -208,6 +208,48 @@ test_allows_comment_only_outputs_placeholder() {
   assert_ok "$CHECK" --staged
 }
 
+# --- dms-template --------------------------------------------------------------
+
+test_blocks_template_with_nested_machine_key() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" home/.dms-settings.json \
+    "$(jq -S . <<<'{"barConfigs":[{"id":"default","screenPreferences":["all"]}]}')"
+  cd "$sb"
+  expect_staged_leak dms-template
+  assert_contains "$OUT" "home/.dms-settings.json"
+  assert_contains "$OUT" "dms-settings-filter"
+}
+
+test_blocks_empty_template() {
+  local sb content
+  for content in "" "{}" "{bad"; do
+    sb=$(mk_git_sandbox)
+    stage "$sb" home/.dms-settings.json "$content"
+    cd "$sb"
+    expect_staged_leak dms-template
+    assert_contains "$OUT" "non-empty JSON object"
+  done
+}
+
+test_blocks_template_with_braces() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" home/.dms-settings.json "$(jq -S . <<<'{"clockFormat":"{{ .x }}"}')"
+  cd "$sb"
+  expect_staged_leak dms-template
+  assert_contains "$OUT" "'{{'"
+}
+
+test_allows_filtered_dms_template() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" home/.dms-settings.json \
+    "$(jq -S . <<<'{"showSeconds":true,"barConfigs":[{"id":"default","spacing":4}]}')"
+  cd "$sb"
+  assert_ok "$CHECK" --staged
+}
+
 # --- local-literal -------------------------------------------------------------
 
 test_blocks_local_literal() {
@@ -277,6 +319,7 @@ test_range_reports_every_check() {
   stage "$sb" home/dot_config/niri/config.kdl "$(leak_str monitor)"$'\n}'
   stage "$sb" home/dot_config/niri/dms/create_outputs.kdl "layout {"$'\n}'
   stage "$sb" other.txt "$lit"
+  stage "$sb" home/.dms-settings.json '{"displayNameMode":"model"}'
   git -C "$sb" commit -q --no-verify -m "test: many leaks"
   cd "$sb"
   assert_fails "$CHECK" --range HEAD~1..HEAD
@@ -286,6 +329,7 @@ test_range_reports_every_check() {
   assert_contains "$OUT" "LEAK kdl-output: "
   assert_contains "$OUT" "LEAK outputs-placeholder: "
   assert_contains "$OUT" "LEAK local-literal: "
+  assert_contains "$OUT" "LEAK dms-template: "
 }
 
 test_range_rejects_bad_revision() {

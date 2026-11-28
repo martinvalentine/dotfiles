@@ -1,0 +1,3 @@
+.config/dms/plugin_settings.json
+.config/dms/plugins.lock.json
+.config/dms/settings.json
