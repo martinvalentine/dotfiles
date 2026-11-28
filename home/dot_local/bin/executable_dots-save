@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# dots-save: copy this machine's managed dotfiles back into the dotfiles repo,
+# check them for leaks, commit and push.
+#
+# Usage: dots-save [commit message]
+#   Default message: "chore(dots): save <YYYY-MM-DD HH:MM>" (local time).
+#
+# Only the chezmoi source directory (home/) and docs/keybindings.md are ever
+# staged. New files need a "y" on a TTY. create_ and modify_ targets are never
+# re-added; DMS settings go through scripts/dms-settings-filter instead.
+set -euo pipefail
+
+say() { printf '%s\n' "$*"; }
+die() {
+  printf 'dots-save: %s\n' "$*" >&2
+  exit 1
+}
+
+case "${1:-}" in
+  -h | --help)
+    say "usage: dots-save [commit message]"
+    exit 0
+    ;;
+esac
+[[ $# -le 1 ]] || die "usage: dots-save [commit message]"
+msg=${1:-"chore(dots): save $(date '+%Y-%m-%d %H:%M')"}
+
+src=$(chezmoi source-path) || die "could not ask chezmoi for its source directory"
+repo=$(git -C "$src" rev-parse --show-toplevel) || die "$src is not inside a git repository"
+sub=$(git -C "$src" rev-parse --show-prefix)
+sub=${sub%/}
+[[ -n "$sub" ]] || die "the chezmoi source is the repo root; refusing to stage the whole repo"
+cd -- "$repo"
+
+# --- guards: never commit unprotected ----------------------------------------
+
+[[ "$(git config core.hooksPath || true)" == .githooks ]] ||
+  die "git hooks are not active in $repo (core.hooksPath must be .githooks).
+Enable them with: git -C '$repo' config core.hooksPath .githooks"
+help=$(gitleaks git --help 2>&1) || true
+grep -q -- --pre-commit <<<"$help" ||
+  die "gitleaks with 'gitleaks git --pre-commit' (8.19+) is required; nothing was saved"
+
+keys_doc=docs/keybindings.md
+git diff --cached --quiet -- . ":(exclude)$sub" ":(exclude)$keys_doc" ||
+  die "changes outside $sub/ and $keys_doc are already staged; commit or unstage them first"
+
+git fetch --quiet || die "git fetch failed; nothing was saved"
+git rev-parse --verify --quiet '@{u}' >/dev/null ||
+  die "the current branch has no upstream; set one with: git push -u origin <branch>"
+behind=$(git rev-list --count 'HEAD..@{u}')
+[[ $behind -eq 0 ]] ||
+  die "the repo is $behind commit(s) behind its remote; run dots-sync first, then dots-save"
+
+# --- DMS settings: filtered and checked before anything is written -----------
+
+managed=$(chezmoi managed -i files --path-style all --format json) ||
+  die "chezmoi managed failed"
+settings_live=$(jq -r '.[".config/dms/settings.json"].absolute // empty' <<<"$managed")
+settings_repo="$repo/$sub/.dms-settings.json"
+settings_tmp=""
+trap '[[ -z "$settings_tmp" ]] || rm -f -- "$settings_tmp"' EXIT
+if [[ -n "$settings_live" && -f "$settings_live" ]]; then
+  settings_tmp=$(mktemp "$settings_repo.XXXXXX")
+  if ! "$repo/scripts/dms-settings-filter" "$settings_live" >"$settings_tmp" 2>/dev/null ||
+    ! jq -e 'type == "object" and length > 0' "$settings_tmp" >/dev/null 2>&1; then
+    die "$settings_live is not valid JSON or holds no behaviour settings (DMS may be rewriting it); nothing was saved, try again"
+  fi
+  chmod 644 "$settings_tmp"
+fi
+
+# --- copy the machine's files into the repo ----------------------------------
+
+say "chezmoi status:"
+chezmoi status
+
+# Explicit targets: re-add must never pull in a create_ or modify_ target
+# (outputs.kdl holds this machine's monitors).
+mapfile -d '' -t targets < <(jq -j '
+  to_entries[]
+  | select(.value.sourceRelative | test("(^|/)(create|modify)_") | not)
+  | .value.absolute + "\u0000"' <<<"$managed")
+[[ ${#targets[@]} -eq 0 ]] || chezmoi re-add -- "${targets[@]}"
+
+if [[ -n "$settings_tmp" ]]; then
+  mv -f -- "$settings_tmp" "$settings_repo"
+  settings_tmp=""
+fi
+
+if [[ -x scripts/gen-keybindings.sh &&
+  -n "$(git status --porcelain -- "$sub/dot_config/niri/dms/binds.kdl")" ]]; then
+  scripts/gen-keybindings.sh
+fi
+
+# --- stage, confirm, check, commit, push ------------------------------------
+
+paths=("$sub")
+if [[ -e "$keys_doc" ]] || git ls-files --error-unmatch -- "$keys_doc" >/dev/null 2>&1; then
+  paths+=("$keys_doc")
+fi
+git add -A -- "${paths[@]}"
+if git diff --cached --quiet; then
+  say "Nothing to save: the repo already matches this machine."
+  ahead=$(git rev-list --count '@{u}..HEAD')
+  [[ $ahead -eq 0 ]] || say "Note: $ahead local commit(s) are not pushed yet (git -C '$repo' push)."
+  exit 0
+fi
+
+mapfile -d '' -t new_files < <(git diff --cached --name-only -z --no-renames --diff-filter=A)
+if [[ ${#new_files[@]} -gt 0 ]]; then
+  say "New files to be committed:"
+  printf '  %s\n' "${new_files[@]}"
+  [[ -t 0 ]] ||
+    die "new files need confirmation, but there is no TTY; nothing was committed (the changes are staged in $repo)"
+  read -r -p "Commit these new files? [y/N] " answer
+  [[ "$answer" == [yY] ]] || die "aborted; nothing was committed (the changes are staged in $repo)"
+fi
+
+git --no-pager diff --cached --stat
+"$repo/scripts/check-leaks.sh" --staged ||
+  die "leak check failed; nothing was committed (the changes are staged in $repo)"
+
+git commit --quiet -m "$msg" ||
+  die "the commit failed (see above); nothing was committed (the changes are staged in $repo)"
+git push || die "committed locally, but the push failed; fix the problem and run: git -C '$repo' push"
+say "Saved and pushed: $msg"
