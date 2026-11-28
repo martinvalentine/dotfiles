@@ -252,4 +252,37 @@ test_restore_uses_manifest_and_stops_management() {
   compgen -G "$HOME/.config/chezmoi.disabled-*" >/dev/null || fail "chezmoi config was not moved aside"
 }
 
+test_preflight_does_not_need_jq() {
+  local bin="$TEST_TMP/bin-no-jq" t
+  setup
+  mkdir -p "$bin"
+  for t in ${BASE_TOOLS/jq/}; do ln -sf "$(command -v "$t")" "$bin/$t"; done
+  ln -sf "$(PATH=${PATH#"$SHIMS:"} command -v chezmoi)" "$bin/chezmoi"
+  OUT=$(PATH="$SHIMS:$bin" "$R/install.sh" --dry-run --all </dev/null 2>&1) && RC=0 || RC=$?
+  assert_eq 0 "$RC" "no jq, no config: $OUT"
+  # An existing config of our own is still recognised without jq.
+  PATH="$SHIMS:$bin" "$R/install.sh" --all --skip-aur >/dev/null 2>&1 </dev/null || fail "install without jq"
+  OUT=$(PATH="$SHIMS:$bin" "$R/install.sh" --dry-run --all </dev/null 2>&1) && RC=0 || RC=$?
+  assert_eq 0 "$RC" "no jq, own config: $OUT"
+}
+
+test_apply_failure_shows_backup_and_restore() {
+  local fail_bin="$TEST_TMP/failapply"
+  setup
+  mkdir -p "$HOME/.config/niri" "$fail_bin"
+  printf 'mine\n' >"$HOME/.config/niri/config.kdl"
+  cat >"$fail_bin/chezmoi" <<'SH'
+#!/bin/sh
+[ "$1" = apply ] && exit 1
+me=$(cd "$(dirname "$0")" && pwd -P)
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$me" | paste -sd: -)
+exec chezmoi "$@"
+SH
+  chmod +x "$fail_bin/chezmoi"
+  PATH="$fail_bin:$PATH" run_install --all --skip-aur
+  [[ $RC -ne 0 ]] || fail "expected non-zero exit"
+  assert_contains "$OUT" "install.sh --restore $HOME/.config_backup/dotfiles-"
+  assert_eq mine "$(cat "$(find "$HOME/.config_backup" -path '*/.config/niri/config.kdl')")" "backup content"
+}
+
 run_tests "$@"

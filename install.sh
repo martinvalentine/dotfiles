@@ -24,6 +24,8 @@ RESTORE_DIR=""
 FAILURES=()
 SELECTED=()
 TMP_DIR=""
+BACKUP_DIR=""
+BACKUP_SHOWN=0
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
@@ -32,8 +34,20 @@ die() {
   exit 1
 }
 
+# On any failure after a backup exists, always tell the user how to undo.
 cleanup() {
+  local rc=$?
   [[ -z "$TMP_DIR" ]] || rm -rf -- "$TMP_DIR"
+  if [[ $rc -ne 0 && -n "${BACKUP_DIR:-}" && $BACKUP_SHOWN -eq 0 ]]; then
+    show_backup >&2
+  fi
+}
+
+show_backup() {
+  BACKUP_SHOWN=1
+  say ""
+  say "Your previous files are saved in: $BACKUP_DIR"
+  say "To put them back:  $REPO/install.sh --restore $BACKUP_DIR"
 }
 trap cleanup EXIT
 
@@ -158,7 +172,8 @@ check_foreign_chezmoi() {
   if [[ -n "$found" ]]; then
     command -v chezmoi >/dev/null 2>&1 || die "found a chezmoi config ($found) but chezmoi is not installed, so I cannot tell whether it is yours.
   $how"
-    source_dir=$(chezmoi dump-config --format=json 2>/dev/null | jq -r '.sourceDir // empty') || source_dir=""
+    # No jq here: it may not be installed yet.
+    source_dir=$(chezmoi dump-config --format=json 2>/dev/null | sed -n 's/^[[:space:]]*"sourceDir":[[:space:]]*"\(.*\)",\{0,1\}$/\1/p' | head -n 1) || source_dir=""
     if [[ -z "$source_dir" || "$(readlink -f -- "$source_dir" 2>/dev/null || true)" != "$REPO" ]]; then
       die "chezmoi is already set up for a different source (${source_dir:-unknown}).
   $how"
@@ -174,7 +189,6 @@ preflight() {
   [[ -f "${DOTFILES_ARCH_RELEASE:-/etc/arch-release}" ]] || die "this installer only supports Arch Linux."
   command -v git >/dev/null 2>&1 || die "git is required. Install it with: sudo pacman -S git"
   command -v sudo >/dev/null 2>&1 || die "sudo is required."
-  command -v jq >/dev/null 2>&1 || die "jq is required. Install it with: sudo pacman -S jq"
   find_repo
   check_foreign_chezmoi
   if [[ $ALL -eq 1 && $SKIP_AUR -eq 0 && $DRY_RUN -eq 0 && ! -t 0 ]]; then
@@ -414,9 +428,7 @@ finish() {
   say "      git -C \"$REPO\" config user.email '<id>+<name>@users.noreply.github.com'"
 
   if [[ -n "$BACKUP_DIR" ]]; then
-    say ""
-    say "Your previous files are saved in: $BACKUP_DIR"
-    say "To put them back:  $REPO/install.sh --restore $BACKUP_DIR"
+    show_backup
   fi
 
   if [[ ${#FAILURES[@]} -gt 0 ]]; then
