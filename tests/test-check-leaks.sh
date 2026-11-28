@@ -86,6 +86,23 @@ test_blocks_home_path_uppercase() {
   assert_not_contains "$OUT" "Alice"
 }
 
+test_blocks_home_path_lowercase() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" notes.txt "cd /ho""me/alice/x"
+  cd "$sb"
+  expect_staged_leak gitleaks
+  assert_contains "$OUT" "home-path"
+}
+
+test_allows_chezmoi_source_paths() {
+  local sb
+  sb=$(mk_git_sandbox)
+  stage "$sb" notes.txt "see /ho""me/dot_config/niri/x and /ho""me/private_dot_ssh/"
+  cd "$sb"
+  assert_ok "$CHECK" --staged
+}
+
 test_allows_clean_staged_change() {
   local sb
   sb=$(mk_git_sandbox)

@@ -9,3 +9,9 @@ regex = '''/home/([A-Za-z0-9._-]+)/'''
 # Without secretGroup the default global allowlist suppresses /home/... matches.
 secretGroup = 1
 keywords = ["/home/"]
+
+# chezmoi source paths such as home/dot_config/... are not user directories.
+[[rules.allowlists]]
+description = "chezmoi source attribute prefixes"
+regexTarget = "secret"
+regexes = ['''^(dot|private|exact|executable|create|modify|symlink|readonly|empty|encrypted|literal|run|remove|once|onchange|before|after)_''']
