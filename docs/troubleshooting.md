@@ -57,6 +57,11 @@ git config core.hooksPath .githooks
 It stops when hooks are inactive, gitleaks lacks `--pre-commit`, other changes are staged, the
 branch has no upstream, or the repo is behind its remote (run `dots-sync` first).
 
+When it says "the repo has changes that are not applied to this machine yet", the repo holds
+changes (for example pulled by hand) that `chezmoi apply` has not written to your files yet.
+Saving now would overwrite them with the older live files. Run `dots-sync`, review and apply
+them, then run `dots-save` again.
+
 ## `dots-sync` refuses to run
 
 The repo has uncommitted changes: run `dots-save` or discard them. If the history was rewritten

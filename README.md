@@ -74,10 +74,11 @@ still applied and the exit code is non-zero with a summary.
 ## Other way to install (advanced)
 
 ```bash
-sudo pacman -S chezmoi jq
+sudo pacman -S chezmoi jq gitleaks
 chezmoi init <your-fork-url>
 chezmoi diff
 chezmoi apply
+git -C "$(chezmoi source-path)/.." config core.hooksPath .githooks
 ```
 
 This route **installs no packages and makes no backups**. Never use `init --apply` for a first run.
@@ -154,7 +155,8 @@ More in [docs/troubleshooting.md](docs/troubleshooting.md). When you open an iss
 ```
 
 `RESTORE.txt` in the backup folder has the same one-liner. To stop managing your files while
-keeping them, run `rm -rf ~/.config/chezmoi`.
+keeping them, move its config aside:
+`mv ~/.config/chezmoi ~/.config/chezmoi.disabled-$(date +%Y%m%d%H%M%S)`.
 
 > [!WARNING]
 > `chezmoi purge` also deletes the source clone, including any unpushed commits.
