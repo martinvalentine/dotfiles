@@ -12,9 +12,8 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 
-src_dir=home # kept out of the path literal: "/home/<x>/" is a leak pattern
 if [[ $# -eq 0 ]]; then
-  in="$root/${src_dir}/dot_config/niri/dms/binds.kdl"
+  in="$root/home/dot_config/niri/dms/binds.kdl"
   out="$root/docs/keybindings.md"
 else
   in=$1

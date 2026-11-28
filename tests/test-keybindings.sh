@@ -66,7 +66,7 @@ test_keybindings_writes_file_when_given_output() {
 
 test_keybindings_up_to_date() {
   [[ -f "$REPO/docs/keybindings.md" ]] || fail "docs/keybindings.md missing"
-  "$GEN" "$REPO/home""/dot_config/niri/dms/binds.kdl" >"$HOME/fresh.md"
+  "$GEN" "$REPO/home/dot_config/niri/dms/binds.kdl" >"$HOME/fresh.md"
   cmp "$HOME/fresh.md" "$REPO/docs/keybindings.md" ||
     fail "docs/keybindings.md is stale; run scripts/gen-keybindings.sh"
 }
