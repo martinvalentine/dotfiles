@@ -1,0 +1,18 @@
+# Secrets and personal data that must never be staged
+*.env
+*history*
+id_*
+*.key
+*.pem
+.git-credentials
+*.boltdb
+leak-denylist
+
+# History-rewrite inputs
+replacements*.txt
+serials*.txt
+mailmap
+
+# Agent-generated plans and specs stay local
+docs/superpowers/
+docs/design/

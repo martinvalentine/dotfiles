@@ -1,0 +1,3 @@
+#!/bin/sh
+# Block a commit whose staged changes leak secrets, personal or hardware data.
+exec "$(dirname "$0")/../scripts/check-leaks.sh" --staged
