@@ -8,10 +8,12 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install gitleaks 8.30.1
         run: |
@@ -51,6 +53,7 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     container: archlinux:latest
+    timeout-minutes: 45
     steps:
       - name: Install git for checkout
         run: pacman -Syu --noconfirm git
@@ -58,6 +61,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Container test
         run: SRC="$GITHUB_WORKSPACE" bash tests/container-test.sh
